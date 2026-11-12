@@ -14,7 +14,9 @@ from huggingface_hub import hf_hub_download
 
 
 def pick_device():
-    """Use Apple's GPU (mps) if available, else CPU. Always float32."""
+    """NVIDIA GPU (cuda, e.g. Colab) first, then Apple's GPU (mps), else CPU. Always float32."""
+    if torch.cuda.is_available():
+        return torch.device("cuda")
     if torch.backends.mps.is_available():
         return torch.device("mps")
     return torch.device("cpu")
