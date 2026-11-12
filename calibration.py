@@ -9,34 +9,22 @@ implied clean-image estimate x0_hat against the true x0.
 import math
 
 import torch
-import torchvision
 
+from data import load_cifar10, load_mnist, random_subset
+from noising import add_noise  # noqa: F401  (shared with training; re-exported for tests)
 from stolen import run_model
 
 INTERPRETATIONS = ("eps", "x0", "v")
 
 
-def load_probe_images(num_images=64, seed=0, root="data/cifar10_hf"):
-    """Random CIFAR-10 *test* images scaled to [-1, 1] (unseen in training).
+def load_probe_images(dataset="cifar10", num_images=64, seed=0):
+    """Random *test* images in [-1, 1] (unseen in training), plus their labels.
 
-    Uses the Hugging Face copy of the official test split (uoft-cs/cifar10):
-    same 10,000 images as the Toronto release, but a ~1/7-size download.
+    Swapping `dataset` is how Q4 (probes from another dataset) plugs in.
     """
-    import io
-
-    import pyarrow.parquet as pq
-    from huggingface_hub import hf_hub_download
-    from PIL import Image
-
-    path = hf_hub_download("uoft-cs/cifar10", "plain_text/test-00000-of-00001.parquet",
-                           repo_type="dataset", local_dir=root)
-    png_bytes = pq.read_table(path, columns=["img"]).column("img").to_pylist()
-
-    gen = torch.Generator().manual_seed(seed)
-    idx = torch.randperm(len(png_bytes), generator=gen)[:num_images].tolist()
-    to_tensor = torchvision.transforms.functional.to_tensor
-    images = torch.stack([to_tensor(Image.open(io.BytesIO(png_bytes[i]["bytes"])).convert("RGB")) for i in idx])
-    return images * 2 - 1
+    loaders = {"cifar10": load_cifar10, "mnist": load_mnist}
+    images, labels = loaders[dataset]("test")
+    return random_subset(images, labels, num_images, seed=seed)
 
 
 def log_snr_levels(num_levels=40, log_snr_min=-10.0, log_snr_max=10.0):
@@ -47,11 +35,6 @@ def log_snr_levels(num_levels=40, log_snr_min=-10.0, log_snr_max=10.0):
     """
     log_snr = torch.linspace(log_snr_min, log_snr_max, num_levels, dtype=torch.float64)
     return torch.sigmoid(log_snr)
-
-
-def add_noise(x0, eps, ab):
-    """Forward process: sqrt(ab) * x0 + sqrt(1 - ab) * eps."""
-    return math.sqrt(ab) * x0 + math.sqrt(1 - ab) * eps
 
 
 def implied_x0(output, x_noisy, ab, interpretation):
@@ -65,20 +48,21 @@ def implied_x0(output, x_noisy, ab, interpretation):
     raise ValueError(interpretation)
 
 
-def errors_at_t(unet, x0, x_noisy, ab, t):
+def errors_at_t(unet, x0, x_noisy, ab, t, class_labels=None):
     """One forward pass -> x0-space MSE under each interpretation.
 
     Error math is done in float64 on the CPU (mps has no float64); only the
     network call runs on the device, in float32.
     """
-    output = run_model(unet, x_noisy.float().to(unet.device), t).cpu().double()
+    output = run_model(unet, x_noisy.float().to(unet.device), t, class_labels).cpu().double()
     return {
         name: ((implied_x0(output, x_noisy, ab, name) - x0) ** 2).mean().item()
         for name in INTERPRETATIONS
     }
 
 
-def calibrate_level(unet, x0, eps, ab, t_max=1000, coarse_stride=20, fine_radius=20):
+def calibrate_level(unet, x0, eps, ab, t_max=1000, coarse_stride=20, fine_radius=20,
+                    class_labels=None):
     """Coarse-to-fine search for the best t at one noise level.
 
     The same noisy batch is reused for every candidate t (paired comparison).
@@ -92,7 +76,7 @@ def calibrate_level(unet, x0, eps, ab, t_max=1000, coarse_stride=20, fine_radius
     def evaluate(t):
         if t in curves["eps"]:
             return  # already tried this t
-        for name, err in errors_at_t(unet, x0_d, x_noisy, ab, t).items():
+        for name, err in errors_at_t(unet, x0_d, x_noisy, ab, t, class_labels).items():
             curves[name][t] = err
 
     for t in range(0, t_max, coarse_stride):

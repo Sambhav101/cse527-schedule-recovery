@@ -28,17 +28,20 @@ def true_t_for_levels(true_alpha_bar, levels):
     return np.interp(-log_snr_levels_, -log_snr_true, t_axis)  # np.interp needs increasing x
 
 
-def main(num_images=64, num_levels=40, seed=0, out_dir="figures"):
-    unet = load_stolen_unet()
-    x0 = load_probe_images(num_images, seed=seed)
+def main(model="google/ddpm-cifar10-32", dataset="cifar10", class_label=None,
+         num_images=64, num_levels=40, seed=0, out_dir="figures", prefix="exp2"):
+    """class_label: None for unconditional models; an int (e.g. the empty label) otherwise."""
+    unet = load_stolen_unet(model)
+    x0, _ = load_probe_images(dataset, num_images, seed=seed)
+    labels = None if class_label is None else [class_label] * num_images
     levels = log_snr_levels(num_levels)
 
     tic = time.time()
-    results = calibrate(unet, x0, levels, seed=seed)
+    results = calibrate(unet, x0, levels, seed=seed, class_labels=labels)
     print(f"calibration: {time.time() - tic:.0f}s")
 
     # ---- evaluation: answer key allowed from here on ----
-    key = load_answer_key()
+    key = load_answer_key(model)
     level_values = np.array([r["alpha_bar"] for r in results])
     true_t = true_t_for_levels(key["alpha_bar"], level_values)
 
@@ -57,9 +60,9 @@ def main(num_images=64, num_levels=40, seed=0, out_dir="figures"):
           f"median {np.median(abs_err[inside]):.1f}, max {abs_err[inside].max():.1f}")
 
     out = Path(out_dir)
-    save_recovered_schedule_plot(key["alpha_bar"], recovered, out / "exp2_recovered_schedule.png")
+    save_recovered_schedule_plot(key["alpha_bar"], recovered, out / f"{prefix}_recovered_schedule.png")
     picks = [0, num_levels // 4, num_levels // 2, 3 * num_levels // 4, num_levels - 1]
-    save_error_curves_plot([results[i] for i in picks], reading, out / "exp2_error_curves.png",
+    save_error_curves_plot([results[i] for i in picks], reading, out / f"{prefix}_error_curves.png",
                            true_t_by_level=true_t[picks])
 
     table = [
@@ -69,7 +72,7 @@ def main(num_images=64, num_levels=40, seed=0, out_dir="figures"):
          f"{reading}_band": r["best"][reading]["band"]}
         for r, tt in zip(results, true_t)
     ]
-    (out / "exp2_results.json").write_text(json.dumps(table, indent=1))
+    (out / f"{prefix}_results.json").write_text(json.dumps(table, indent=1))
 
 
 if __name__ == "__main__":

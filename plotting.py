@@ -52,7 +52,7 @@ def save_recovered_schedule_plot(true_alpha_bar, recovered, out_path):
     fig, axes = plt.subplots(1, 2, figsize=(11, 4))
     panels = [("alpha_bar", lambda ab: ab), ("log-SNR  ln(ab / (1 - ab))", log_snr)]
     for ax, (label, transform) in zip(axes, panels):
-        ax.plot(t_axis, transform(ab_true), color="black", lw=1.5, label="true (published linear)")
+        ax.plot(t_axis, transform(ab_true), color="black", lw=1.5, label="true (answer key)")
         ax.errorbar(t_rec, transform(ab_rec), xerr=xerr, fmt="o", ms=4, color="tab:red",
                     ecolor="tab:red", alpha=0.8, capsize=2, label="recovered (probe argmin)")
         ax.set_xlabel("time label t")

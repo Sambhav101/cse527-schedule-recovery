@@ -47,11 +47,12 @@ def make_noise(num_images, num_steps, seed, image_shape=(3, 32, 32)):
 
 @torch.no_grad()
 def sample(unet, alpha_bar_per_step, t_label_per_step, start_noise, step_noise, clip=True,
-           on_step=None):
+           on_step=None, class_labels=None):
     """Run the full reverse process from pure noise down to an image.
 
     on_step (optional): called as on_step(i, x_t, eps_hat) at every step,
     for diagnostics. Does not change the result.
+    class_labels (optional): one label per image, for conditional models.
     """
     device = unet.device
     num_steps = len(alpha_bar_per_step)
@@ -61,7 +62,7 @@ def sample(unet, alpha_bar_per_step, t_label_per_step, start_noise, step_noise, 
     for i in reversed(range(num_steps)):
         ab_t = alpha_bar[i].item()
         ab_prev = alpha_bar[i - 1].item() if i > 0 else 1.0
-        eps_hat = run_model(unet, x, t_label_per_step[i])
+        eps_hat = run_model(unet, x, t_label_per_step[i], class_labels)
         if on_step is not None:
             on_step(i, x, eps_hat)
         z = step_noise[i].to(device) if i > 0 else torch.zeros_like(x)
