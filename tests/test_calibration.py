@@ -39,3 +39,12 @@ def test_calibrate_level_runs_on_the_real_model_and_device():
     res = calibrate_level(unet, x0, eps, 0.5, t_max=60, coarse_stride=20, fine_radius=1)
     for name in ("eps", "x0", "v"):
         assert 0 <= res["best"][name]["t"] < 60
+
+
+def test_prediction_type_vote_ignores_extreme_levels():
+    from calibration import prediction_type_vote
+
+    # log-SNR 0 (ab = 1/2) votes; ab = 1/22,000 and 1 - 1/22,000 do not.
+    alpha_bars = [1 / 22000, 0.5, 1 - 1 / 22000]
+    votes = prediction_type_vote(alpha_bars, ["v", "eps", "v"])
+    assert votes == {"eps": 1, "x0": 0, "v": 0}

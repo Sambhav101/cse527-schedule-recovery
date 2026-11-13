@@ -121,3 +121,23 @@ def best_reading(level_result):
     """Joint choice: the interpretation with the lowest error at its best t."""
     best = level_result["best"]
     return min(best, key=lambda name: best[name]["error"])
+
+
+def in_vote_window(ab, log_snr_window=(-5.0, 5.0)):
+    """Is this level trusted for the prediction-type vote?
+
+    At extreme noise the eps reading's x0 estimate divides by sqrt(ab), which
+    blows up tiny eps errors and biases the comparison toward v. So only
+    middle-noise levels (default log-SNR -5..5, i.e. ab ~ 1/150 .. 149/150) vote.
+    """
+    log_snr = math.log(ab / (1 - ab))
+    return log_snr_window[0] <= log_snr <= log_snr_window[1]
+
+
+def prediction_type_vote(alpha_bars, winners, log_snr_window=(-5.0, 5.0)):
+    """Count per-level winners, using only levels inside the vote window."""
+    votes = {name: 0 for name in INTERPRETATIONS}
+    for ab, winner in zip(alpha_bars, winners):
+        if in_vote_window(ab, log_snr_window):
+            votes[winner] += 1
+    return votes

@@ -11,7 +11,8 @@ from pathlib import Path
 
 import numpy as np
 
-from calibration import best_reading, calibrate, load_probe_images, log_snr_levels
+from calibration import (best_reading, calibrate, in_vote_window, load_probe_images,
+                         log_snr_levels, prediction_type_vote)
 from plotting import save_error_curves_plot, save_recovered_schedule_plot
 from stolen import load_answer_key, load_stolen_unet
 
@@ -45,10 +46,12 @@ def main(model="google/ddpm-cifar10-32", dataset="cifar10", class_label=None,
     level_values = np.array([r["alpha_bar"] for r in results])
     true_t = true_t_for_levels(key["alpha_bar"], level_values)
 
-    winners = Counter(best_reading(r) for r in results)
-    print("winning reading per level:", dict(winners))
+    all_winners = [best_reading(r) for r in results]
+    print("winning reading per level (all levels):", dict(Counter(all_winners)))
+    votes = prediction_type_vote(level_values, all_winners)
+    print("prediction-type vote (log-SNR -5..5 only):", votes)
 
-    reading = winners.most_common(1)[0][0]
+    reading = max(votes, key=votes.get)
     recovered = [
         {"alpha_bar": r["alpha_bar"], **r["best"][reading]} for r in results
     ]
@@ -66,7 +69,7 @@ def main(model="google/ddpm-cifar10-32", dataset="cifar10", class_label=None,
                            true_t_by_level=true_t[picks])
 
     table = [
-        {"alpha_bar": r["alpha_bar"], "true_t": float(tt), "winner": best_reading(r),
+        {"alpha_bar": r["alpha_bar"], "true_t": float(tt), "winner": best_reading(r), "votes": in_vote_window(r["alpha_bar"]),
          **{f"{name}_t": r["best"][name]["t"] for name in r["best"]},
          **{f"{name}_error": r["best"][name]["error"] for name in r["best"]},
          f"{reading}_band": r["best"][reading]["band"]}
