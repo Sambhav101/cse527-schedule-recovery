@@ -3,7 +3,8 @@ import torch
 from noising import add_noise
 from schedules import cosine_alpha_bar
 from stolen import load_answer_key, load_stolen_unet, pick_device, run_model
-from train import draw_batch, empty_label, make_unet, save_model, train_step
+from train import (dataset_config, draw_batch, empty_label, load_train_state, make_unet,
+                   save_model, save_train_state, time_label_scale, train_step, update_ema)
 
 
 def tiny_unet():
@@ -75,3 +76,49 @@ def test_v_training_lowers_loss_and_records_prediction_type(tmp_path):
     assert losses[-1] < 0.5 * losses[0]
     save_model(unet, "cosine", alpha_bar, tmp_path, "v")
     assert load_answer_key(str(tmp_path))["prediction_type"] == "v"
+
+
+def run_steps(unet, ema, opt, gen, images, labels, alpha_bar, n):
+    for _ in range(n):
+        x0, t, eps, y = draw_batch(images, labels, 8, 1000, 0.1, gen)
+        train_step(unet, opt, x0, t, eps, y, alpha_bar)
+        update_ema(ema, unet, 0.9)
+
+
+def test_resume_matches_an_uninterrupted_run(tmp_path):
+    """Stop after 2 steps, save, reload into fresh objects, do 2 more == 4 steps straight."""
+    import copy
+    images, labels = torch.rand(32, 1, 28, 28) * 2 - 1, torch.randint(10, (32,))
+    alpha_bar = cosine_alpha_bar()
+
+    def fresh():
+        unet = tiny_unet()
+        return unet, copy.deepcopy(unet), torch.optim.Adam(unet.parameters(), lr=1e-3), \
+            torch.Generator().manual_seed(0)
+
+    unet_a, ema_a, opt_a, gen_a = fresh()
+    run_steps(unet_a, ema_a, opt_a, gen_a, images, labels, alpha_bar, 4)
+
+    unet_b, ema_b, opt_b, gen_b = fresh()
+    run_steps(unet_b, ema_b, opt_b, gen_b, images, labels, alpha_bar, 2)
+    save_train_state(tmp_path / "s.pt", 2, unet_b, ema_b, opt_b, gen_b, [1.0, 2.0])
+    unet_c, ema_c, opt_c, gen_c = fresh()
+    step, losses = load_train_state(tmp_path / "s.pt", unet_c, ema_c, opt_c, gen_c)
+    assert (step, losses) == (2, [1.0, 2.0])
+    run_steps(unet_c, ema_c, opt_c, gen_c, images, labels, alpha_bar, 2)
+
+    for model_a, model_c in ((unet_a, unet_c), (ema_a, ema_c)):
+        for p_a, p_c in zip(model_a.parameters(), model_c.parameters()):
+            assert torch.allclose(p_a, p_c, atol=1e-5)
+
+
+def test_time_label_scale():
+    assert time_label_scale("steps") == 1.0
+    assert time_label_scale("unit") * 999 < 1.0
+
+
+def test_cifar_unet_has_about_9_5M_params_and_color_output():
+    unet = make_unet(**dataset_config("cifar10")["unet"])
+    assert 9_000_000 < sum(p.numel() for p in unet.parameters()) < 10_000_000
+    x = torch.randn(2, 3, 32, 32)
+    assert unet(x, torch.tensor([0.0, 500.0]), class_labels=torch.tensor([1, 10])).sample.shape == x.shape
