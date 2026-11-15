@@ -3,7 +3,7 @@
 The result is saved like a "stolen" model: weights in diffusers format, with
 the true schedule kept separately in answer_key.json (evaluation only).
 
-Usage:  python train.py linear   |   python train.py cosine
+Usage:  python train.py linear   |   python train.py cosine   |   python train.py linear --prediction v
 """
 
 import argparse
@@ -16,7 +16,7 @@ import torch
 from diffusers import UNet2DModel
 
 from data import load_mnist
-from noising import add_noise
+from noising import add_noise, training_target
 from schedules import cosine_alpha_bar, linear_alpha_bar
 from stolen import pick_device
 
@@ -42,8 +42,8 @@ def empty_label(num_classes=10):
     return num_classes
 
 
-def train_step(unet, optimizer, x0, t, eps, labels, alpha_bar):
-    """One step: noise x0 to level t, predict the noise, MSE against the real noise.
+def train_step(unet, optimizer, x0, t, eps, labels, alpha_bar, prediction_type="epsilon"):
+    """One step: noise x0 to level t, predict the target (noise or v), MSE against it.
 
     All randomness (t, eps, which labels are dropped) is drawn by the caller,
     so this function is deterministic and testable.
@@ -52,8 +52,8 @@ def train_step(unet, optimizer, x0, t, eps, labels, alpha_bar):
     x0, eps, labels = x0.to(device), eps.to(device), labels.to(device)
     ab = alpha_bar.to(device)[t.to(device)]
     x_t = add_noise(x0, eps, ab)
-    eps_hat = unet(x_t, t.to(device).float(), class_labels=labels).sample
-    loss = torch.nn.functional.mse_loss(eps_hat, eps)
+    output = unet(x_t, t.to(device).float(), class_labels=labels).sample
+    loss = torch.nn.functional.mse_loss(output, training_target(x0, eps, ab, prediction_type))
     optimizer.zero_grad()
     loss.backward()
     optimizer.step()
@@ -78,14 +78,14 @@ def draw_batch(images, labels, batch_size, num_steps_t, p_uncond, gen, num_class
     return x0, t, eps, y
 
 
-def save_model(unet, schedule_name, alpha_bar, out_dir, extra=None):
+def save_model(unet, schedule_name, alpha_bar, out_dir, prediction_type="epsilon", extra=None):
     """Weights via save_pretrained; the true schedule in a separate answer key."""
     out_dir = Path(out_dir)
     unet.save_pretrained(out_dir)
     key = {
         "schedule": schedule_name,
         "num_train_timesteps": len(alpha_bar),
-        "prediction_type": "epsilon",
+        "prediction_type": prediction_type,
         "time_scaling": "integer steps 0..999",
         "empty_label": empty_label(),
         "alpha_bar": alpha_bar.tolist(),
@@ -94,7 +94,7 @@ def save_model(unet, schedule_name, alpha_bar, out_dir, extra=None):
     (out_dir / "answer_key.json").write_text(json.dumps(key))
 
 
-def train(schedule_name, out_dir, num_steps=8000, batch_size=128, lr=2e-4, seed=0,
+def train(schedule_name, out_dir, prediction_type="epsilon", num_steps=8000, batch_size=128, lr=2e-4, seed=0,
           ema_decay=0.999, p_uncond=0.1, num_steps_t=1000, checkpoint_every=2000, log_every=100):
     device = pick_device()
     alpha_bar = SCHEDULES[schedule_name](num_steps_t)
@@ -105,19 +105,19 @@ def train(schedule_name, out_dir, num_steps=8000, batch_size=128, lr=2e-4, seed=
     ema = copy.deepcopy(unet).eval()
     optimizer = torch.optim.Adam(unet.parameters(), lr=lr)
     gen = torch.Generator().manual_seed(seed)  # same data order / t / noise for every schedule
-    print(f"{schedule_name}: {sum(p.numel() for p in unet.parameters()):,} parameters on {device}")
+    print(f"{schedule_name}/{prediction_type}: {sum(p.numel() for p in unet.parameters()):,} parameters on {device}")
 
     losses, tic = [], time.time()
     for step in range(1, num_steps + 1):
         x0, t, eps, y = draw_batch(images, labels, batch_size, num_steps_t, p_uncond, gen)
-        losses.append(train_step(unet, optimizer, x0, t, eps, y, alpha_bar))
+        losses.append(train_step(unet, optimizer, x0, t, eps, y, alpha_bar, prediction_type))
         update_ema(ema, unet, ema_decay)
 
         if step % log_every == 0:
             recent = sum(losses[-log_every:]) / log_every
             print(f"step {step}/{num_steps}  loss {recent:.4f}  {(time.time() - tic) / step:.3f}s/step", flush=True)
         if step % checkpoint_every == 0 or step == num_steps:
-            save_model(ema, schedule_name, alpha_bar, out_dir,
+            save_model(ema, schedule_name, alpha_bar, out_dir, prediction_type,
                        extra={"train_steps": step, "batch_size": batch_size, "seed": seed})
 
     Path(out_dir, "loss.json").write_text(json.dumps(losses))
@@ -127,11 +127,13 @@ def train(schedule_name, out_dir, num_steps=8000, batch_size=128, lr=2e-4, seed=
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("schedule", choices=list(SCHEDULES))
+    parser.add_argument("--prediction", choices=["epsilon", "v"], default="epsilon")
     parser.add_argument("--steps", type=int, default=8000)
     parser.add_argument("--out", default=None)
     args = parser.parse_args()
-    out = args.out or f"models/mnist_{args.schedule}"
-    train(args.schedule, out, num_steps=args.steps)
+    suffix = "" if args.prediction == "epsilon" else f"_{args.prediction}"
+    out = args.out or f"models/mnist_{args.schedule}{suffix}"
+    train(args.schedule, out, args.prediction, num_steps=args.steps)
 
 
 if __name__ == "__main__":

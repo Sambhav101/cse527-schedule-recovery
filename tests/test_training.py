@@ -51,3 +51,27 @@ def test_saved_model_reloads_as_a_stolen_model(tmp_path):
     key = load_answer_key(str(tmp_path))
     assert key["schedule"] == "cosine"
     assert torch.allclose(key["alpha_bar"], alpha_bar)
+
+
+def test_v_target_converts_back_to_the_clean_image():
+    """Training's v target and calibration's v reading must be the same convention."""
+    from calibration import implied_x0
+    from noising import training_target
+    x0, eps = torch.randn(2, 1, 4, 4, dtype=torch.float64), torch.randn(2, 1, 4, 4, dtype=torch.float64)
+    for ab in (0.05, 0.5, 0.95):
+        x_t = add_noise(x0, eps, ab)
+        v = training_target(x0, eps, ab, "v")
+        assert torch.allclose(implied_x0(v, x_t, ab, "v"), x0, atol=1e-10)
+
+
+def test_v_training_lowers_loss_and_records_prediction_type(tmp_path):
+    unet = tiny_unet()
+    opt = torch.optim.Adam(unet.parameters(), lr=1e-3)
+    gen = torch.Generator().manual_seed(0)
+    images, labels = torch.rand(16, 1, 28, 28) * 2 - 1, torch.randint(10, (16,))
+    x0, t, eps, y = draw_batch(images, labels, 16, 1000, 0.1, gen)
+    alpha_bar = cosine_alpha_bar()
+    losses = [train_step(unet, opt, x0, t, eps, y, alpha_bar, "v") for _ in range(30)]
+    assert losses[-1] < 0.5 * losses[0]
+    save_model(unet, "cosine", alpha_bar, tmp_path, "v")
+    assert load_answer_key(str(tmp_path))["prediction_type"] == "v"
