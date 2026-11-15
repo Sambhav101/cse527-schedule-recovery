@@ -1,0 +1,10 @@
+# torch is not pinned: Colab ships its own CUDA build, and the Mac uses the mps build.
+torch
+diffusers==0.43.0
+huggingface_hub==2.4.0
+safetensors==0.8.0
+pyarrow==26.0.1
+numpy
+pillow
+matplotlib
+pytest

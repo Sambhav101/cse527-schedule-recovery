@@ -4,3 +4,5 @@ figures/
 *.pt
 data/
 models/
+.DS_Store
+logs/
