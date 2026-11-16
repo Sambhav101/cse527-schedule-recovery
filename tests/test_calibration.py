@@ -82,6 +82,17 @@ def test_scale_search_finds_the_unit_range():
     from calibration import choose_label_scale
     from schedules import linear_alpha_bar
     x0 = torch.rand(4, 1, 8, 8) * 2 - 1
-    best, totals = choose_label_scale(FakeUnitTimeModel(x0, linear_alpha_bar()), x0,
-                                      label_ranges=(1, 1000), coarse_stride=50, fine_radius=10)
-    assert best == 1 and totals[1] < totals[1000]
+    best, totals, checks = choose_label_scale(FakeUnitTimeModel(x0, linear_alpha_bar()), x0,
+                                              label_ranges=(1, 10, 1000), coarse_stride=50, fine_radius=10)
+    assert best == 1 and totals[1] < totals[1000] and checks[1]["ok"]
+
+
+def test_pick_label_range_prefers_the_smallest_near_tie():
+    from calibration import pick_label_range
+    assert pick_label_range({1: 0.1532, 10: 0.1533, 100: 0.1531, 1000: 0.1564}) == 1   # seed 3 numbers
+    assert pick_label_range({1: 2.237, 10: 1.878, 100: 1.201, 1000: 0.151}) == 1000     # normal model
+
+
+def test_range_usage():
+    from calibration import range_usage
+    assert range_usage(885)["ok"] and not range_usage(9)["ok"]

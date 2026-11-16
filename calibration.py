@@ -159,24 +159,62 @@ def order_check(recovered_t, t_max=1000, max_reversal_fraction=0.1):
             "ok": largest <= max_reversal_fraction * t_max}
 
 
+def pick_label_range(totals, tie_tolerance=0.01):
+    """Smallest label range whose total error is within `tie_tolerance` of the best.
+
+    Seeds 0-3 showed that ranges bigger than the true one cost almost nothing
+    (0..1, 0..10, 0..100 within 0.2% on the rescaled-time model), while ranges
+    that are too small cost a lot (about 7x on the normal model). So among
+    near-ties the smallest range is the one the model actually uses.
+    """
+    best = min(totals.values())
+    return min(m for m, total in totals.items() if total <= best * (1 + tie_tolerance))
+
+
+def range_usage(best_t, t_max=1000, min_fraction=0.5):
+    """Does a very noisy level land in the top part of the label range?
+
+    Nearly-pure noise belongs near the end of the range. If its best label sits
+    in the bottom half, the assumed range is too big.
+    """
+    return {"best_t": best_t, "fraction": best_t / t_max, "ok": best_t >= min_fraction * t_max}
+
+
 def choose_label_scale(unet, x0, label_ranges=(1, 10, 100, 1000), probe_log_snrs=(-2.0, 0.0, 2.0),
-                       seed=0, t_max=1000, class_labels=None, **search_kwargs):
+                       usage_log_snr=-8.0, seed=0, t_max=1000, class_labels=None, **search_kwargs):
     """Find the size M of the label range the model was trained on.
 
-    The search grid t = 0..t_max-1 is shown to the model as t * M / t_max.
-    For each M, calibrate a few middle-noise levels and keep the best cleanup
-    error (over all readings); the M with the lowest total wins. The same
-    noise is reused for every M, so the comparison is paired.
-    Returns (best M, {M: total error}).
+    1. For each M, the grid t = 0..t_max-1 is shown to the model as t * M / t_max.
+       Calibrate a few middle-noise levels; total the best cleanup error (over all
+       readings). Same noise for every M (paired). Pick with pick_label_range.
+    2. Check the pick at one very noisy level (range_usage). If it fails, the range
+       is too big: step down to the next smaller M and check again.
+    Returns (chosen M, {M: total error}, {M: range_usage result for each M checked}).
     """
     gen = torch.Generator().manual_seed(seed)
     levels = torch.sigmoid(torch.tensor(probe_log_snrs, dtype=torch.float64)).tolist()
     noises = [torch.randn(x0.shape, generator=gen) for _ in levels]
+    usage_ab = torch.sigmoid(torch.tensor(usage_log_snr, dtype=torch.float64)).item()
+    usage_eps = torch.randn(x0.shape, generator=gen)
+
+    def level_best(ab, eps, m):
+        result = calibrate_level(unet, x0, eps, ab, t_max=t_max, class_labels=class_labels,
+                                 label_scale=m / t_max, **search_kwargs)
+        reading = min(result["best"], key=lambda name: result["best"][name]["error"])
+        return result["best"][reading]
+
     totals = {}
     for m in label_ranges:
-        totals[m] = sum(
-            min(b["error"] for b in calibrate_level(unet, x0, eps, ab, t_max=t_max, class_labels=class_labels,
-                                                    label_scale=m / t_max, **search_kwargs)["best"].values())
-            for ab, eps in zip(levels, noises))
+        totals[m] = sum(level_best(ab, eps, m)["error"] for ab, eps in zip(levels, noises))
         print(f"label range 0..{m}: total best error {totals[m]:.4f}", flush=True)
-    return min(totals, key=totals.get), totals
+
+    candidates = sorted(m for m in label_ranges if m <= pick_label_range(totals))
+    checks = {}
+    for m in reversed(candidates):  # from the pick downwards
+        checks[m] = range_usage(level_best(usage_ab, usage_eps, m)["t"], t_max)
+        print(f"range check 0..{m}: noisiest probe lands at label {checks[m]['best_t']} of {t_max} -> "
+              + ("OK" if checks[m]["ok"] else "too big, trying smaller"), flush=True)
+        if checks[m]["ok"]:
+            return m, totals, checks
+    print("WARNING: no label range passed the range check; using the smallest", flush=True)
+    return candidates[0], totals, checks
