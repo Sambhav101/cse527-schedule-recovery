@@ -7,6 +7,7 @@ Usage:
     python train.py linear                                   # MNIST, noise-predicting
     python train.py linear --prediction v                    # MNIST, v-predicting
     python train.py linear --dataset cifar10 --time unit     # CIFAR, time label t/1000
+    python train.py flow --prediction velocity               # MNIST, rectified-flow mixing
     python train.py linear --dataset cifar10 --out /content/drive/MyDrive/cse527/models/x
 Re-running the same command resumes from the last checkpoint in --out.
 """
@@ -21,11 +22,11 @@ import torch
 from diffusers import UNet2DModel
 
 from data import load_cifar10, load_mnist
-from noising import add_noise, training_target
-from schedules import cosine_alpha_bar, linear_alpha_bar
+from noising import mix, training_target
+from schedules import equivalent_alpha_bar, schedule_coefficients
 from stolen import pick_device
 
-SCHEDULES = {"linear": linear_alpha_bar, "cosine": cosine_alpha_bar}
+SCHEDULES = ("linear", "cosine", "flow")
 
 
 def dataset_config(name):
@@ -67,20 +68,21 @@ def empty_label(num_classes=10):
     return num_classes
 
 
-def train_step(unet, optimizer, x0, t, eps, labels, alpha_bar, prediction_type="epsilon",
+def train_step(unet, optimizer, x0, t, eps, labels, coeffs, prediction_type="epsilon",
                t_scale=1.0):
     """One step: noise x0 to level t, predict the target (noise or v), MSE against it.
 
-    The schedule is indexed by the integer step t; the model is shown t * t_scale.
+    coeffs = (a, b): picture and noise weight per step, indexed by the integer step t.
+    The model is shown t * t_scale.
     All randomness (t, eps, which labels are dropped) is drawn by the caller,
     so this function is deterministic and testable.
     """
     device = unet.device
     x0, eps, labels, t = x0.to(device), eps.to(device), labels.to(device), t.to(device)
-    ab = alpha_bar.to(device)[t]
-    x_t = add_noise(x0, eps, ab)
+    a, b = (c.to(device)[t] for c in coeffs)
+    x_t = mix(x0, eps, a, b)
     output = unet(x_t, t.float() * t_scale, class_labels=labels).sample
-    loss = torch.nn.functional.mse_loss(output, training_target(x0, eps, ab, prediction_type))
+    loss = torch.nn.functional.mse_loss(output, training_target(x0, eps, a, b, prediction_type))
     optimizer.zero_grad()
     loss.backward()
     optimizer.step()
@@ -105,13 +107,19 @@ def draw_batch(images, labels, batch_size, num_steps_t, p_uncond, gen, num_class
     return x0, t, eps, y
 
 
-def save_model(unet, schedule_name, alpha_bar, out_dir, prediction_type="epsilon",
+def save_model(unet, schedule_name, coeffs, out_dir, prediction_type="epsilon",
                time_scaling="steps", extra=None):
-    """Weights via save_pretrained; the true schedule in a separate answer key."""
+    """Weights via save_pretrained; the true schedule in a separate answer key.
+
+    alpha_bar is stored as the classic-equivalent a^2 / (a^2 + b^2), so recovered
+    schedules of classic and flow models are graded on the same log-SNR scale.
+    """
+    alpha_bar = equivalent_alpha_bar(*coeffs)
     out_dir = Path(out_dir)
     unet.save_pretrained(out_dir)
     key = {
         "schedule": schedule_name,
+        "mixing": "flow" if schedule_name == "flow" else "classic",
         "num_train_timesteps": len(alpha_bar),
         "prediction_type": prediction_type,
         "time_scaling": time_scaling,
@@ -145,7 +153,7 @@ def train(schedule_name, out_dir, prediction_type="epsilon", dataset="mnist", ti
           num_steps_t=1000, checkpoint_every=2000, log_every=100):
     device = pick_device()
     config = dataset_config(dataset)
-    alpha_bar = SCHEDULES[schedule_name](num_steps_t)
+    coeffs = schedule_coefficients(schedule_name, num_steps_t)
     t_scale = time_label_scale(time_scaling, num_steps_t)
     images, labels = config["load"]("train")
 
@@ -169,7 +177,7 @@ def train(schedule_name, out_dir, prediction_type="epsilon", dataset="mnist", ti
     tic = time.time()
     for step in range(start + 1, num_steps + 1):
         x0, t, eps, y = draw_batch(images, labels, batch_size, num_steps_t, p_uncond, gen)
-        losses.append(train_step(unet, optimizer, x0, t, eps, y, alpha_bar, prediction_type, t_scale))
+        losses.append(train_step(unet, optimizer, x0, t, eps, y, coeffs, prediction_type, t_scale))
         update_ema(ema, unet, ema_decay)
 
         if step % log_every == 0:
@@ -177,7 +185,7 @@ def train(schedule_name, out_dir, prediction_type="epsilon", dataset="mnist", ti
             print(f"step {step}/{num_steps}  loss {recent:.4f}  "
                   f"{(time.time() - tic) / (step - start):.3f}s/step", flush=True)
         if step % checkpoint_every == 0 or step == num_steps:
-            save_model(ema, schedule_name, alpha_bar, out_dir, prediction_type, time_scaling,
+            save_model(ema, schedule_name, coeffs, out_dir, prediction_type, time_scaling,
                        extra={"dataset": dataset, "train_steps": step,
                               "batch_size": batch_size, "seed": seed})
             save_train_state(state_path, step, unet, ema, optimizer, gen, losses)
@@ -198,9 +206,9 @@ def default_out_dir(dataset, schedule, prediction_type, time_scaling):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("schedule", choices=list(SCHEDULES))
+    parser.add_argument("schedule", choices=SCHEDULES)
     parser.add_argument("--dataset", choices=["mnist", "cifar10"], default="mnist")
-    parser.add_argument("--prediction", choices=["epsilon", "v"], default="epsilon")
+    parser.add_argument("--prediction", choices=["epsilon", "v", "velocity"], default="epsilon")
     parser.add_argument("--time", choices=["steps", "unit"], default="steps")
     parser.add_argument("--steps", type=int, default=8000)
     parser.add_argument("--checkpoint-every", type=int, default=2000)

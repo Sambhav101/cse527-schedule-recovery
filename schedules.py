@@ -23,3 +23,37 @@ def cosine_alpha_bar(num_steps=1000, s=0.008, max_beta=0.999):
     ]
     betas = torch.tensor(betas, dtype=torch.float64)
     return torch.cumprod(1 - betas, dim=0).float()
+
+
+def classic_coefficients(alpha_bar):
+    """Classic (variance-preserving) mixing: picture weight sqrt(ab), noise weight sqrt(1 - ab)."""
+    alpha_bar = alpha_bar.double()
+    return alpha_bar.sqrt().float(), (1 - alpha_bar).sqrt().float()
+
+
+def flow_coefficients(num_steps=1000, shift=1.0):
+    """Rectified-flow mixing: picture weight 1 - s, noise weight s.
+
+    s goes evenly from 1/num_steps (step 0) to 1 (last step, pure noise).
+    `shift` > 1 spends more steps at high noise (the SD3-style shift
+    s -> shift*s / (1 + (shift - 1)*s)); shift = 1 leaves s unchanged.
+    """
+    s = torch.arange(1, num_steps + 1, dtype=torch.float64) / num_steps
+    s = shift * s / (1 + (shift - 1) * s)
+    return (1 - s).float(), s.float()
+
+
+def equivalent_alpha_bar(a, b):
+    """The classic alpha_bar with the same picture-to-noise ratio: a^2 / (a^2 + b^2).
+
+    Dividing a*x0 + b*eps by sqrt(a^2 + b^2) gives exactly a classic mix with this alpha_bar.
+    """
+    a, b = a.double(), b.double()
+    return (a ** 2 / (a ** 2 + b ** 2)).float()
+
+
+def schedule_coefficients(name, num_steps=1000):
+    """(picture weight, noise weight) per step for a named schedule."""
+    if name == "flow":
+        return flow_coefficients(num_steps)
+    return classic_coefficients({"linear": linear_alpha_bar, "cosine": cosine_alpha_bar}[name](num_steps))
