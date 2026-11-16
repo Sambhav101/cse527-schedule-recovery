@@ -49,6 +49,27 @@ def step_error(true_ab, table):
     return np.abs(equiv - np.arange(len(table)))
 
 
+def save_tables_csv(tables, out_path):
+    """One row per step: alpha_bar and log-SNR under each table."""
+    names = list(tables)
+    cols = ["step"] + [f"{n} alpha_bar" for n in names] + [f"{n} log-SNR" for n in names]
+    rows = [",".join(f'"{c}"' for c in cols)]
+    for t in range(len(tables[names[0]])):
+        abs_ = [float(tables[n][t]) for n in names]
+        rows.append(",".join([str(t)] + [f"{a:.8g}" for a in abs_] + [f"{float(log_snr(a)):.4f}" for a in abs_]))
+    Path(out_path).write_text("\n".join(rows) + "\n")
+
+
+def build_tables(results_path="figures/exp2_results.json"):
+    """The four tables: answer key (reference), recovered as-is, recovered extended, cosine."""
+    alpha_bars, steps, reading = recovered_points(results_path)
+    as_is = table_from_levels(alpha_bars, steps)
+    extended = table_from_levels(alpha_bars, steps, min_log_snr=DROP_BELOW_LOG_SNR)
+    true_ab = load_answer_key()["alpha_bar"]  # reference and grading only
+    return reading, {"true (linear)": true_ab, "recovered as-is": as_is,
+                     "recovered, extended": extended, "wrong (cosine)": cosine_alpha_bar()}
+
+
 def save_tables_plot(tables, out_path):
     fig, ax = plt.subplots(figsize=(6.4, 4.2))
     styles = {"true (linear)": ("black", "-"), "recovered as-is": ("tab:red", "-"),
@@ -67,15 +88,9 @@ def save_tables_plot(tables, out_path):
 
 
 def main(results_path="figures/exp2_results.json", num_images=16, seed=0, out_dir="figures"):
-    alpha_bars, steps, reading = recovered_points(results_path)
-    as_is = table_from_levels(alpha_bars, steps)
-    extended = table_from_levels(alpha_bars, steps, min_log_snr=DROP_BELOW_LOG_SNR)
+    reading, tables = build_tables(results_path)  # answer key: reference + grading only
+    true_ab = tables["true (linear)"]
     print(f"reading used: {reading}")
-
-    # ---- answer key from here on: references and grading only ----
-    true_ab = load_answer_key()["alpha_bar"]
-    tables = {"true (linear)": true_ab, "recovered as-is": as_is,
-              "recovered, extended": extended, "wrong (cosine)": cosine_alpha_bar()}
 
     unet = load_stolen_unet()
     start, per_step = make_noise(num_images, len(true_ab), seed)
@@ -104,6 +119,7 @@ def main(results_path="figures/exp2_results.json", num_images=16, seed=0, out_di
     torch.save(samples, out / "exp7_samples.pt")
     save_side_by_side_grids(samples, out / "exp7_recovered_sampling.png")
     save_tables_plot(tables, out / "exp7_tables.png")
+    save_tables_csv(tables, out / "exp7_tables.csv")
     (out / "exp7_summary.json").write_text(json.dumps(summary, indent=2))
 
 
