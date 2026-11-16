@@ -63,7 +63,7 @@ def test_v_target_converts_back_to_the_clean_image():
     for ab in (0.05, 0.5, 0.95):
         x_t = add_noise(x0, eps, ab)
         v = training_target(x0, eps, ab ** 0.5, (1 - ab) ** 0.5, "v")
-        assert torch.allclose(implied_x0(v, x_t, ab, "v"), x0, atol=1e-10)
+        assert torch.allclose(implied_x0(v, x_t, ab ** 0.5, (1 - ab) ** 0.5, "v"), x0, atol=1e-10)
 
 
 def test_v_training_lowers_loss_and_records_prediction_type(tmp_path):

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from calibration import (best_reading, calibrate, choose_label_scale, in_vote_window, load_probe_images,
+from calibration import (best_reading, calibrate, choose_probe_setup, in_vote_window, load_probe_images,
                          log_snr_levels, order_check, prediction_type_vote)
 from plotting import save_error_curves_plot, save_recovered_schedule_plot
 from stolen import load_answer_key, load_stolen_unet
@@ -22,7 +22,7 @@ def true_t_for_levels(true_alpha_bar, levels):
 
     Interpolated in log-SNR, which is smooth in t for this schedule.
     """
-    ab = np.asarray(true_alpha_bar, dtype=np.float64)
+    ab = np.clip(np.asarray(true_alpha_bar, dtype=np.float64), 1e-12, 1 - 1e-12)  # flow ends at exactly 0
     log_snr_true = np.log(ab / (1 - ab))  # decreasing in t
     log_snr_levels_ = np.log(levels / (1 - levels))
     t_axis = np.arange(len(ab))
@@ -30,10 +30,11 @@ def true_t_for_levels(true_alpha_bar, levels):
 
 
 def main(model="google/ddpm-cifar10-32", dataset="cifar10", class_label=None,
-         num_images=64, num_levels=40, seed=0, out_dir="figures", prefix="exp2", search_scale=False):
+         num_images=64, num_levels=40, seed=0, out_dir="figures", prefix="exp2", search_setup=False):
     """class_label: None for unconditional models; an int (e.g. the empty label) otherwise.
 
-    search_scale: first find the label range (choose_label_scale) instead of assuming 0..1000.
+    search_setup: first find the mixing and label range (choose_probe_setup) instead of
+    assuming classic mixing and labels 0..1000.
     """
     unet = load_stolen_unet(model)
     x0, _ = load_probe_images(dataset, num_images, seed=seed)
@@ -41,11 +42,12 @@ def main(model="google/ddpm-cifar10-32", dataset="cifar10", class_label=None,
     levels = log_snr_levels(num_levels)
 
     tic = time.time()
-    label_range, range_totals = 1000, None
-    if search_scale:
-        label_range, range_totals = choose_label_scale(unet, x0, seed=seed, class_labels=labels)
-        print(f"chosen label range: 0..{label_range}")
-    results = calibrate(unet, x0, levels, seed=seed, class_labels=labels, label_scale=label_range / 1000)
+    mixing, label_range, setup_totals = "classic", 1000, None
+    if search_setup:
+        mixing, label_range, setup_totals = choose_probe_setup(unet, x0, seed=seed, class_labels=labels)
+        print(f"chosen: {mixing} mixing, label range 0..{label_range}")
+    results = calibrate(unet, x0, levels, seed=seed, class_labels=labels, label_scale=label_range / 1000,
+                        mixing=mixing)
     print(f"calibration: {time.time() - tic:.0f}s")
 
     # ---- probing results that need no answer key ----
@@ -87,7 +89,7 @@ def main(model="google/ddpm-cifar10-32", dataset="cifar10", class_label=None,
         for r, tt in zip(results, true_t)
     ]
     (out / f"{prefix}_results.json").write_text(json.dumps(table, indent=1))
-    summary = {"label_range": label_range, "label_range_totals": range_totals, "order_check": order,
+    summary = {"mixing": mixing, "label_range": label_range, "setup_totals": setup_totals, "order_check": order,
                "votes": votes, "reading": reading,
                "median_abs_error": float(np.median(abs_err[inside])), "max_abs_error": float(abs_err[inside].max())}
     (out / f"{prefix}_summary.json").write_text(json.dumps(summary, indent=1))

@@ -10,15 +10,28 @@ def test_levels_are_evenly_spaced_in_log_snr():
     assert abs(ab[2].item() - 0.5) < 1e-12  # log-SNR 0  <=>  alpha_bar = 1/2
 
 
-def test_each_reading_recovers_x0_from_its_own_true_target():
+def test_each_reading_recovers_x0_from_its_own_true_target_under_both_mixings():
+    from calibration import probe_coefficients
+    from noising import mix
     torch.manual_seed(0)
     x0 = torch.randn(2, 3, 8, 8, dtype=torch.float64)
     eps = torch.randn_like(x0)
-    ab = 0.3
-    x_noisy = add_noise(x0, eps, ab)
-    v = ab**0.5 * eps - (1 - ab) ** 0.5 * x0
-    for name, target in {"eps": eps, "x0": x0, "v": v}.items():
-        assert torch.allclose(implied_x0(target, x_noisy, ab, name), x0), name
+    for mixing in ("classic", "flow"):
+        a, b = probe_coefficients(0.3, mixing)
+        n = (a * a + b * b) ** 0.5
+        x_noisy = mix(x0, eps, a, b)
+        targets = {"eps": eps, "x0": x0, "v": (a * eps - b * x0) / n, "velocity": eps - x0}
+        for name, target in targets.items():
+            assert torch.allclose(implied_x0(target, x_noisy, a, b, name), x0), (mixing, name)
+
+
+def test_flow_probe_has_the_same_ratio_and_weights_summing_to_one():
+    from calibration import probe_coefficients
+    a, b = probe_coefficients(0.5, "flow")
+    assert abs(a - 0.5) < 1e-12 and abs(b - 0.5) < 1e-12   # alpha_bar 1/2 <=> s = 1/2
+    ac, bc = probe_coefficients(0.9, "classic")
+    af, bf = probe_coefficients(0.9, "flow")
+    assert abs(af + bf - 1) < 1e-12 and abs(ac / bc - af / bf) < 1e-12
 
 
 def test_near_min_band_widens_for_flat_curves():
@@ -47,14 +60,16 @@ def test_prediction_type_vote_ignores_extreme_levels():
     # log-SNR 0 (ab = 1/2) votes; ab = 1/22,000 and 1 - 1/22,000 do not.
     alpha_bars = [1 / 22000, 0.5, 1 - 1 / 22000]
     votes = prediction_type_vote(alpha_bars, ["v", "eps", "v"])
-    assert votes == {"eps": 1, "x0": 0, "v": 0}
+    assert votes == {"eps": 1, "x0": 0, "v": 0, "velocity": 0}
 
 
 def test_order_check_flags_big_reversals_only():
     from calibration import order_check
-    assert order_check([990, 900, 905, 500, 0])["ok"]           # small wobble is fine
+    assert order_check([990, 900, 905, 800, 700, 600, 500, 400, 300, 200, 100, 0])["ok"]  # one small wobble
     bad = order_check([108, 382, 342, 660, 172, 611, 0])
     assert not bad["ok"] and bad["largest"] == 439
+    creeping = order_check([990, 900, 500, 520, 540, 560, 580, 600, 620, 640])  # many small climbs
+    assert creeping["largest"] == 20 and not creeping["ok"]
 
 
 class FakeUnitTimeModel(torch.nn.Module):
@@ -78,13 +93,40 @@ class FakeUnitTimeModel(torch.nn.Module):
         return type("Out", (), {"sample": out})()
 
 
-def test_scale_search_finds_the_unit_range():
-    from calibration import choose_label_scale
+def test_setup_search_finds_the_unit_range():
+    from calibration import choose_probe_setup
     from schedules import linear_alpha_bar
     x0 = torch.rand(4, 1, 8, 8) * 2 - 1
-    best, totals = choose_label_scale(FakeUnitTimeModel(x0, linear_alpha_bar()), x0,
-                                      label_ranges=(1, 10, 1000), coarse_stride=50, fine_radius=10)
-    assert best == 1 and totals[1] < totals[1000]
+    mixing, best, totals = choose_probe_setup(FakeUnitTimeModel(x0, linear_alpha_bar()), x0,
+                                              label_ranges=(1, 10, 1000), coarse_stride=50, fine_radius=10)
+    assert (mixing, best) == ("classic", 1) and totals["classic/1"] < totals["classic/1000"]
+
+
+class FakeFlowModel(torch.nn.Module):
+    """A perfect velocity-predictor for flow mixing (labels 0..999). Cheats by knowing x0."""
+
+    def __init__(self, x0):
+        super().__init__()
+        from schedules import flow_coefficients
+        self.x0, self.a, self.b, self.device = x0, *flow_coefficients(), torch.device("cpu")
+
+    def forward(self, x, t, class_labels=None):
+        i = min(max(round(t[0].item()), 0), 999)
+        a, b = self.a[i].item(), self.b[i].item()
+        eps = (x - a * self.x0) / b            # the noise, if x really is a flow mix at step i
+        return type("Out", (), {"sample": eps - self.x0})()
+
+
+def test_setup_search_and_readings_recognize_a_flow_velocity_model():
+    from calibration import best_reading, calibrate_level, choose_probe_setup
+    x0 = torch.rand(4, 1, 8, 8) * 2 - 1
+    fake = FakeFlowModel(x0)
+    mixing, best, _ = choose_probe_setup(fake, x0, label_ranges=(1000,), coarse_stride=50, fine_radius=10)
+    assert mixing == "flow"
+    eps = torch.randn(x0.shape, generator=torch.Generator().manual_seed(0))
+    result = calibrate_level(fake, x0, eps, 0.5, coarse_stride=50, fine_radius=10, mixing="flow")
+    assert best_reading(result) == "velocity"
+    assert abs(result["best"]["velocity"]["t"] - 499) <= 1   # s = 1/2 is step 499
 
 
 def test_pick_label_range_prefers_the_smallest_near_tie():
