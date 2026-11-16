@@ -48,13 +48,15 @@ def implied_x0(output, x_noisy, ab, interpretation):
     raise ValueError(interpretation)
 
 
-def errors_at_t(unet, x0, x_noisy, ab, t, class_labels=None):
+def errors_at_t(unet, x0, x_noisy, ab, t, class_labels=None, label_scale=1.0):
     """One forward pass -> x0-space MSE under each interpretation.
+
+    The model is shown the label t * label_scale (see choose_label_scale).
 
     Error math is done in float64 on the CPU (mps has no float64); only the
     network call runs on the device, in float32.
     """
-    output = run_model(unet, x_noisy.float().to(unet.device), t, class_labels).cpu().double()
+    output = run_model(unet, x_noisy.float().to(unet.device), t * label_scale, class_labels).cpu().double()
     return {
         name: ((implied_x0(output, x_noisy, ab, name) - x0) ** 2).mean().item()
         for name in INTERPRETATIONS
@@ -62,7 +64,7 @@ def errors_at_t(unet, x0, x_noisy, ab, t, class_labels=None):
 
 
 def calibrate_level(unet, x0, eps, ab, t_max=1000, coarse_stride=20, fine_radius=20,
-                    class_labels=None):
+                    class_labels=None, label_scale=1.0):
     """Coarse-to-fine search for the best t at one noise level.
 
     The same noisy batch is reused for every candidate t (paired comparison).
@@ -76,7 +78,7 @@ def calibrate_level(unet, x0, eps, ab, t_max=1000, coarse_stride=20, fine_radius
     def evaluate(t):
         if t in curves["eps"]:
             return  # already tried this t
-        for name, err in errors_at_t(unet, x0_d, x_noisy, ab, t, class_labels).items():
+        for name, err in errors_at_t(unet, x0_d, x_noisy, ab, t, class_labels, label_scale).items():
             curves[name][t] = err
 
     for t in range(0, t_max, coarse_stride):
@@ -141,3 +143,40 @@ def prediction_type_vote(alpha_bars, winners, log_snr_window=(-5.0, 5.0)):
         if in_vote_window(ab, log_snr_window):
             votes[winner] += 1
     return votes
+
+
+def order_check(recovered_t, t_max=1000, max_reversal_fraction=0.1):
+    """Is the recovered table in order? A warning sign that needs no answer key.
+
+    Levels run from most to least noisy, so the recovered step should never go
+    up. Small reversals happen where error curves are flat (healthy runs so far:
+    at most 32 steps); a reversal bigger than 1/10 of the range means the
+    probing assumptions are wrong (e.g. the rescaled-time model: 659 steps).
+    """
+    reversals = [later - earlier for earlier, later in zip(recovered_t, recovered_t[1:]) if later > earlier]
+    largest = max(reversals, default=0)
+    return {"reversals": len(reversals), "largest": largest,
+            "ok": largest <= max_reversal_fraction * t_max}
+
+
+def choose_label_scale(unet, x0, label_ranges=(1, 10, 100, 1000), probe_log_snrs=(-2.0, 0.0, 2.0),
+                       seed=0, t_max=1000, class_labels=None, **search_kwargs):
+    """Find the size M of the label range the model was trained on.
+
+    The search grid t = 0..t_max-1 is shown to the model as t * M / t_max.
+    For each M, calibrate a few middle-noise levels and keep the best cleanup
+    error (over all readings); the M with the lowest total wins. The same
+    noise is reused for every M, so the comparison is paired.
+    Returns (best M, {M: total error}).
+    """
+    gen = torch.Generator().manual_seed(seed)
+    levels = torch.sigmoid(torch.tensor(probe_log_snrs, dtype=torch.float64)).tolist()
+    noises = [torch.randn(x0.shape, generator=gen) for _ in levels]
+    totals = {}
+    for m in label_ranges:
+        totals[m] = sum(
+            min(b["error"] for b in calibrate_level(unet, x0, eps, ab, t_max=t_max, class_labels=class_labels,
+                                                    label_scale=m / t_max, **search_kwargs)["best"].values())
+            for ab, eps in zip(levels, noises))
+        print(f"label range 0..{m}: total best error {totals[m]:.4f}", flush=True)
+    return min(totals, key=totals.get), totals

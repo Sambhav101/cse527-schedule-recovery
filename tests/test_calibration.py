@@ -48,3 +48,40 @@ def test_prediction_type_vote_ignores_extreme_levels():
     alpha_bars = [1 / 22000, 0.5, 1 - 1 / 22000]
     votes = prediction_type_vote(alpha_bars, ["v", "eps", "v"])
     assert votes == {"eps": 1, "x0": 0, "v": 0}
+
+
+def test_order_check_flags_big_reversals_only():
+    from calibration import order_check
+    assert order_check([990, 900, 905, 500, 0])["ok"]           # small wobble is fine
+    bad = order_check([108, 382, 342, 660, 172, 611, 0])
+    assert not bad["ok"] and bad["largest"] == 439
+
+
+class FakeUnitTimeModel(torch.nn.Module):
+    """A perfect noise-predictor that only understands labels in 0..1 (label = step / 1000).
+
+    It cheats by knowing the clean images, so the right label gives zero error.
+    Labels above 1 are outside its "training range" and it returns nonsense (zeros).
+    """
+
+    def __init__(self, x0, alpha_bar):
+        super().__init__()
+        self.x0, self.alpha_bar, self.device = x0, alpha_bar, torch.device("cpu")
+
+    def forward(self, x, t, class_labels=None):
+        label = t[0].item()
+        if label > 1:
+            out = torch.zeros_like(x)
+        else:
+            ab = self.alpha_bar[min(round(label * 1000), 999)].item()
+            out = (x - ab ** 0.5 * self.x0) / (1 - ab) ** 0.5
+        return type("Out", (), {"sample": out})()
+
+
+def test_scale_search_finds_the_unit_range():
+    from calibration import choose_label_scale
+    from schedules import linear_alpha_bar
+    x0 = torch.rand(4, 1, 8, 8) * 2 - 1
+    best, totals = choose_label_scale(FakeUnitTimeModel(x0, linear_alpha_bar()), x0,
+                                      label_ranges=(1, 1000), coarse_stride=50, fine_radius=10)
+    assert best == 1 and totals[1] < totals[1000]
