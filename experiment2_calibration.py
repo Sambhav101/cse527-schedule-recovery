@@ -41,9 +41,9 @@ def main(model="google/ddpm-cifar10-32", dataset="cifar10", class_label=None,
     levels = log_snr_levels(num_levels)
 
     tic = time.time()
-    label_range, range_totals, range_checks = 1000, None, None
+    label_range, range_totals = 1000, None
     if search_scale:
-        label_range, range_totals, range_checks = choose_label_scale(unet, x0, seed=seed, class_labels=labels)
+        label_range, range_totals = choose_label_scale(unet, x0, seed=seed, class_labels=labels)
         print(f"chosen label range: 0..{label_range}")
     results = calibrate(unet, x0, levels, seed=seed, class_labels=labels, label_scale=label_range / 1000)
     print(f"calibration: {time.time() - tic:.0f}s")
@@ -87,8 +87,7 @@ def main(model="google/ddpm-cifar10-32", dataset="cifar10", class_label=None,
         for r, tt in zip(results, true_t)
     ]
     (out / f"{prefix}_results.json").write_text(json.dumps(table, indent=1))
-    summary = {"label_range": label_range, "label_range_totals": range_totals, "range_checks": range_checks,
-               "order_check": order,
+    summary = {"label_range": label_range, "label_range_totals": range_totals, "order_check": order,
                "votes": votes, "reading": reading,
                "median_abs_error": float(np.median(abs_err[inside])), "max_abs_error": float(abs_err[inside].max())}
     (out / f"{prefix}_summary.json").write_text(json.dumps(summary, indent=1))
