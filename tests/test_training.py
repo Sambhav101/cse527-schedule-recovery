@@ -126,7 +126,7 @@ def test_cifar_unet_has_about_9_5M_params_and_color_output():
 
 
 def test_flow_mix_divided_by_its_size_is_a_classic_mix():
-    """The bridge between the two families: (1-s) x0 + s eps, rescaled, == classic mix at the equivalent coeffs."""
+    """The bridge between the two families: (1-s) x0 + s eps, rescaled, == classic mix at the equivalent alpha_bar."""
     x0, eps = torch.randn(2, 1, 4, 4, dtype=torch.float64), torch.randn(2, 1, 4, 4, dtype=torch.float64)
     a, b = flow_coefficients()
     ab = equivalent_alpha_bar(a, b).double()
@@ -134,7 +134,7 @@ def test_flow_mix_divided_by_its_size_is_a_classic_mix():
         flow = a[t].double() * x0 + b[t].double() * eps
         size = (a[t].double() ** 2 + b[t].double() ** 2).sqrt()
         assert torch.allclose(flow / size, add_noise(x0, eps, ab[t].item()), atol=1e-5)
-    assert abs(ab[499].item() - 0.5) < 0.002  # s = 1/2 gives coeffs = 1/2
+    assert abs(ab[499].item() - 0.5) < 0.002  # s = 1/2 gives alpha_bar = 1/2
 
 
 def test_flow_training_with_velocity_lowers_loss():
