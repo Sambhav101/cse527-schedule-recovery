@@ -1,7 +1,7 @@
-"""Cross-platform (Windows/Linux/Mac) runner for the four CIFAR-10 models. No bash needed.
+"""Cross-platform (Windows/Linux/Mac) runner for the five CIFAR-10 models. No bash needed.
 
     python lab/pc_train.py time                       # 300 steps, prints s/step and hours per model
-    python lab/pc_train.py train --steps 30000        # all four, one after another, resumable
+    python lab/pc_train.py train --steps 30000        # all five, one after another, resumable
     python lab/pc_train.py train --steps 30000 --models 3 4
     python lab/pc_train.py pack                       # one .tar.gz of weights, answer keys, loss, figures, logs
 
@@ -24,6 +24,7 @@ MODELS = {  # number -> (folder suffix, train.py arguments)
     2: ("cosine", ["cosine"]),
     3: ("linear_v", ["linear", "--prediction", "v"]),
     4: ("linear_unit", ["linear", "--time", "unit"]),
+    5: ("flow_velocity", ["flow", "--prediction", "velocity"]),
 }
 
 
@@ -47,9 +48,9 @@ def timing(dataset):
     if rc != 0 or not match:
         sys.exit("timing run failed, see the output above")
     s = float(match[-1])
-    print(f"\nmeasured {s} s/step (includes start-up, slightly pessimistic)\nsteps     one model   four in a row")
+    print(f"\nmeasured {s} s/step (includes start-up, slightly pessimistic)\nsteps     one model   five in a row")
     for n in (10_000, 30_000, 50_000, 100_000):
-        print(f"{n:>7}   {n * s / 3600:5.1f} h     {4 * n * s / 3600:5.1f} h")
+        print(f"{n:>7}   {n * s / 3600:5.1f} h     {5 * n * s / 3600:5.1f} h")
 
 
 def train(dataset, steps, models, work_dir):
@@ -84,7 +85,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("command", choices=["time", "train", "pack"])
     p.add_argument("--steps", type=int)
-    p.add_argument("--models", type=int, nargs="+", default=[1, 2, 3, 4], choices=MODELS)
+    p.add_argument("--models", type=int, nargs="+", default=list(MODELS), choices=MODELS)
     p.add_argument("--dataset", default="cifar10", choices=["cifar10", "mnist"])
     p.add_argument("--work-dir", type=Path, default=ROOT, help="where models/ and logs/ go (default: repo root)")
     a = p.parse_args()

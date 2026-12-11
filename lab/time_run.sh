@@ -10,8 +10,8 @@ echo "measured $S s/step (includes start-up, so slightly pessimistic)"
 python - "$S" <<'PY'
 import sys
 s = float(sys.argv[1])
-print("steps     one model   four models in a row")
+print("steps     one model   five models in a row")
 for n in (30_000, 50_000, 100_000, 200_000):
-    print(f"{n:>7}   {n*s/3600:5.1f} h     {4*n*s/3600:5.1f} h")
+    print(f"{n:>7}   {n*s/3600:5.1f} h     {5*n*s/3600:5.1f} h")
 PY
 rm -rf "$(dirname "$OUT")"

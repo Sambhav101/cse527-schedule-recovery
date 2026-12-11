@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Train the four CIFAR-10 models. Safe to re-run: every model resumes from its last checkpoint.
+# Train the five CIFAR-10 models. Safe to re-run: every model resumes from its last checkpoint.
 #
-#   STEPS=50000 lab/train_all.sh                 all four, one after another, default GPU
+#   STEPS=50000 lab/train_all.sh                 all five, one after another, default GPU
 #   STEPS=50000 lab/train_all.sh 1 3             only models 1 and 3
 #   STEPS=50000 GPUS="0 1 2 3" lab/train_all.sh  one model per listed GPU, in parallel
-#   STEPS=50000 GPUS="0 0 0 0" lab/train_all.sh  four processes sharing GPU 0 (try if one is not saturated)
+#   STEPS=50000 GPUS="0 0 0 0 0" lab/train_all.sh  processes sharing GPU 0 (measured on an A100: no faster than serial)
 #
 # Run it inside tmux or `nohup`, so closing the terminal does not kill it.
-# Same STEPS for all four models (they are compared with each other).
+# Same STEPS for all five models (they are compared with each other).
 set -uo pipefail
 source "$(dirname "$0")/common.sh"
 : "${STEPS:?set STEPS, e.g. STEPS=50000 (decide it from lab/time_run.sh)}"
-MODELS="${*:-1 2 3 4}"
+MODELS="${*:-1 2 3 4 5}"
 OUT_ROOT="${OUT_ROOT:-models}"
 mkdir -p logs/lab "$OUT_ROOT"
 

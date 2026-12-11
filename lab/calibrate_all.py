@@ -1,10 +1,10 @@
-"""Experiment 8: calibrate the four CIFAR-10 models we trained (the 'thief' pipeline, no answer key).
+"""Experiment 8: calibrate the five CIFAR-10 models we trained (the 'thief' pipeline, no answer key).
 
 Every model gets the full setup search (mixing + label range), then calibration with the empty label.
 The label-range-0..1 model also gets the plain test (classic mixing, labels 0..1000), to show how it
 fails without the search. Results go to figures/exp8_*.
 
-Usage: python lab/calibrate_all.py [model_dir ...]   (default: the four in models/)
+Usage: python lab/calibrate_all.py [model_dir ...]   (default: the five in models/)
 """
 
 import sys
@@ -16,7 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import experiment2_calibration  # noqa: E402
 from train import empty_label  # noqa: E402
 
-DEFAULT_MODELS = ["cifar10_linear", "cifar10_cosine", "cifar10_linear_v", "cifar10_linear_unit"]
+DEFAULT_MODELS = ["cifar10_linear", "cifar10_cosine", "cifar10_linear_v", "cifar10_linear_unit",
+                  "cifar10_flow_velocity"]
 
 
 def main(model_dirs):

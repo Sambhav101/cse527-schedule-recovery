@@ -7,14 +7,15 @@ fi
 source "$VENV/bin/activate"
 DATASET="${DATASET:-cifar10}"
 
-# The four models of the plan: number -> train.py arguments and output folder name.
+# The five models of the plan: number -> train.py arguments and output folder name.
 model_args() {
   case "$1" in
     1) echo "linear" ;;
     2) echo "cosine" ;;
     3) echo "linear --prediction v" ;;
     4) echo "linear --time unit" ;;
-    *) echo "unknown model $1 (use 1-4)" >&2; return 1 ;;
+    5) echo "flow --prediction velocity" ;;
+    *) echo "unknown model $1 (use 1-5)" >&2; return 1 ;;
   esac
 }
 model_name() {
@@ -23,6 +24,7 @@ model_name() {
     2) echo "${DATASET}_cosine" ;;
     3) echo "${DATASET}_linear_v" ;;
     4) echo "${DATASET}_linear_unit" ;;
-    *) echo "unknown model $1 (use 1-4)" >&2; return 1 ;;
+    5) echo "${DATASET}_flow_velocity" ;;
+    *) echo "unknown model $1 (use 1-5)" >&2; return 1 ;;
   esac
 }
