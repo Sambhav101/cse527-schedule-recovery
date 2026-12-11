@@ -7,3 +7,5 @@ models/
 .DS_Store
 logs/
 presentation_assets/
+.venv-lab/
+lab_results_*.tar.gz
