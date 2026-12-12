@@ -1,11 +1,14 @@
 """FID of our trained CIFAR-10 models (Q7): sample with the TRUE schedule, compare with CIFAR-10 train.
 
     python lab/fid.py models/cifar10_linear [models/...] [--n 10000] [--batch 250] [--out fid_out]
+    python lab/fid.py models/cifar10_linear --tables lab/fid_tables/cifar10_linear.json   # Q7: other schedules
 
 Per model: N class-balanced samples (labels 0..9 repeated; 1000 DDPM steps; EMA weights), saved as uint8 .npy in
 --out (so a disconnect resumes where it stopped), then FID against the 50k CIFAR-10 train images with
 torch-fidelity (Inception-v3 features, standard FID). Results append to --out/fid_results.json.
-This uses the answer key for the schedule: it measures the model, not the probing.
+Without --tables it uses the answer key for the schedule: it measures the model, not the probing.
+With --tables (JSON {tag: alpha_bar per step}) the sampler is given each table instead of the true one (same
+starting noise, so only the table differs); results are stored under "<model>/<tag>". Plain-noise classic models only.
 """
 
 import argparse
@@ -73,15 +76,26 @@ def model_setup(model_dir):
     return unet, key, t_labels, prediction, coeffs
 
 
-def generate(model_dir, n, batch, out_dir):
-    """N class-balanced samples as uint8 (N, 3, 32, 32); chunks are cached in out_dir and reused."""
+def generate(model_dir, n, batch, out_dir, tag=None, table=None):
+    """N class-balanced samples as uint8 (N, 3, 32, 32); chunks are cached in out_dir and reused.
+
+    table (optional): the alpha_bar per step the sampler should believe, instead of the true one.
+    """
     name = Path(model_dir).name
     unet, key, t_labels, prediction, coeffs = model_setup(model_dir)
     num_steps = key["num_train_timesteps"]
+    alpha_bar = key["alpha_bar"]
+    if table is not None:
+        if coeffs is not None:
+            raise ValueError("a replacement table is only supported for plain-noise classic models")
+        alpha_bar = torch.as_tensor(table, dtype=torch.float32)
+        if len(alpha_bar) != num_steps:
+            raise ValueError(f"table has {len(alpha_bar)} steps, the model has {num_steps}")
+    stem = name if tag is None else f"{name}__{tag}"
     chunks = []
     for c, start_idx in enumerate(range(0, n, batch)):
         count = min(batch, n - start_idx)
-        path = out_dir / f"{name}_samples_{c:04d}.npy"
+        path = out_dir / f"{stem}_samples_{c:04d}.npy"
         cached = load_chunk(path)
         if cached is not None:
             chunks.append(cached)
@@ -89,12 +103,12 @@ def generate(model_dir, n, batch, out_dir):
         labels = (torch.arange(start_idx, start_idx + count) % 10)
         start, steps = make_noise(count, num_steps, seed=1000 + c, image_shape=(3, 32, 32))
         tic = time.time()
-        images = sample(unet, key["alpha_bar"], t_labels, start, steps, class_labels=labels,
+        images = sample(unet, alpha_bar, t_labels, start, steps, class_labels=labels,
                         prediction_type=prediction, coeffs=coeffs)
         chunk = to_uint8(images)
         save_chunk(path, chunk)
         chunks.append(chunk)
-        print(f"{name}: {start_idx + count}/{n} images ({time.time() - tic:.0f}s for this batch)", flush=True)
+        print(f"{stem}: {start_idx + count}/{n} images ({time.time() - tic:.0f}s for this batch)", flush=True)
     return np.concatenate(chunks)
 
 
@@ -109,22 +123,30 @@ def fid_against_train(samples, cache_dir):
     return metrics["frechet_inception_distance"]
 
 
-def main(models, n=10_000, batch=250, out="fid_out"):
+def plan(models, tables_path=None):
+    """What to run: (result key, model folder, tag, table) per condition. No tables file = true schedule only."""
+    if tables_path is None:
+        return [(Path(m).name, m, None, None) for m in models]
+    tables = json.loads(Path(tables_path).read_text())
+    return [(f"{Path(m).name}/{tag}", m, tag, table) for m in models for tag, table in tables.items()]
+
+
+def main(models, n=10_000, batch=250, out="fid_out", tables=None):
     out_dir = Path(out)
     out_dir.mkdir(parents=True, exist_ok=True)
     results_path = out_dir / "fid_results.json"
     results = json.loads(results_path.read_text()) if results_path.exists() else {}
-    for model_dir in models:
-        name = Path(model_dir).name
-        if results.get(name, {}).get("n") == n:
-            print(f"{name}: already done, FID {results[name]['fid']:.2f}")
+    for result_key, model_dir, tag, table in plan(models, tables):
+        if results.get(result_key, {}).get("n") == n:
+            print(f"{result_key}: already done, FID {results[result_key]['fid']:.2f}")
             continue
         tic = time.time()
-        samples = generate(model_dir, n, batch, out_dir)
+        samples = generate(model_dir, n, batch, out_dir, tag, table)
         fid = fid_against_train(samples, out_dir)
-        results[name] = {"fid": fid, "n": n, "reference": "CIFAR-10 train (50k)", "seconds": round(time.time() - tic)}
+        results[result_key] = {"fid": fid, "n": n, "reference": "CIFAR-10 train (50k)",
+                               "seconds": round(time.time() - tic)}
         results_path.write_text(json.dumps(results, indent=1))
-        print(f"{name}: FID {fid:.2f} on {n} samples", flush=True)
+        print(f"{result_key}: FID {fid:.2f} on {n} samples", flush=True)
 
 
 if __name__ == "__main__":
@@ -133,5 +155,6 @@ if __name__ == "__main__":
     p.add_argument("--n", type=int, default=10_000)
     p.add_argument("--batch", type=int, default=250)
     p.add_argument("--out", default="fid_out")
+    p.add_argument("--tables", help="JSON {tag: alpha_bar per step}: sample with these tables instead of the true one")
     a = p.parse_args()
-    main(a.models, a.n, a.batch, a.out)
+    main(a.models, a.n, a.batch, a.out, a.tables)

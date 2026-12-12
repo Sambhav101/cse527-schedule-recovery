@@ -24,3 +24,15 @@ def test_chunk_roundtrip_missing_and_half_written(tmp_path):
 def test_to_uint8_range_and_ends():
     x = torch.tensor([-2.0, -1.0, 0.0, 1.0, 2.0]).view(1, 1, 1, 5)
     assert to_uint8(x).flatten().tolist() == [0, 0, 128, 255, 255]
+
+
+def test_plan_true_schedule_and_tables(tmp_path):
+    import json
+
+    from fid import plan
+
+    assert plan(["models/a", "models/b"]) == [("a", "models/a", None, None), ("b", "models/b", None, None)]
+    f = tmp_path / "t.json"
+    f.write_text(json.dumps({"x": [0.9, 0.1], "y": [0.8, 0.2]}))
+    got = plan(["models/a"], str(f))
+    assert [g[0] for g in got] == ["a/x", "a/y"] and got[1][3] == [0.8, 0.2]
