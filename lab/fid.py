@@ -10,6 +10,7 @@ This uses the answer key for the schedule: it measures the model, not the probin
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -43,6 +44,21 @@ def to_uint8(images):
     return ((images.clamp(-1, 1) + 1) * 127.5).round().to(torch.uint8).numpy()
 
 
+def load_chunk(path):
+    """A saved batch, or None if it is missing or unreadable (a disconnect can leave a half-written file)."""
+    try:
+        return np.load(path)
+    except (FileNotFoundError, ValueError, EOFError, OSError):
+        return None
+
+
+def save_chunk(path, array):
+    """Write to a temporary file, then rename: the real name only ever holds a complete file."""
+    tmp = path.with_name(path.stem + ".tmp.npy")
+    np.save(tmp, array)
+    os.replace(tmp, path)
+
+
 def model_setup(model_dir):
     """Network, true schedule inputs for the sampler."""
     key = load_answer_key(model_dir)
@@ -66,8 +82,9 @@ def generate(model_dir, n, batch, out_dir):
     for c, start_idx in enumerate(range(0, n, batch)):
         count = min(batch, n - start_idx)
         path = out_dir / f"{name}_samples_{c:04d}.npy"
-        if path.exists():
-            chunks.append(np.load(path))
+        cached = load_chunk(path)
+        if cached is not None:
+            chunks.append(cached)
             continue
         labels = (torch.arange(start_idx, start_idx + count) % 10)
         start, steps = make_noise(count, num_steps, seed=1000 + c, image_shape=(3, 32, 32))
@@ -75,7 +92,7 @@ def generate(model_dir, n, batch, out_dir):
         images = sample(unet, key["alpha_bar"], t_labels, start, steps, class_labels=labels,
                         prediction_type=prediction, coeffs=coeffs)
         chunk = to_uint8(images)
-        np.save(path, chunk)
+        save_chunk(path, chunk)
         chunks.append(chunk)
         print(f"{name}: {start_idx + count}/{n} images ({time.time() - tic:.0f}s for this batch)", flush=True)
     return np.concatenate(chunks)
