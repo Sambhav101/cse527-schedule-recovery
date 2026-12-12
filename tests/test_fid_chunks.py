@@ -36,3 +36,15 @@ def test_plan_true_schedule_and_tables(tmp_path):
     f.write_text(json.dumps({"x": [0.9, 0.1], "y": [0.8, 0.2]}))
     got = plan(["models/a"], str(f))
     assert [g[0] for g in got] == ["a/x", "a/y"] and got[1][3] == [0.8, 0.2]
+
+
+def test_plan_second_seed_gets_its_own_keys(tmp_path):
+    import json
+
+    from fid import plan
+
+    assert plan(["models/a"], seed=2000) == [("a/seed2000", "models/a", "seed2000", None)]
+    f = tmp_path / "t.json"
+    f.write_text(json.dumps({"x": [0.9, 0.1]}))
+    assert plan(["models/a"], str(f), seed=2000) == [("a/x_seed2000", "models/a", "x_seed2000", [0.9, 0.1])]
+
