@@ -52,8 +52,26 @@ def equivalent_alpha_bar(a, b):
     return (a ** 2 / (a ** 2 + b ** 2)).float()
 
 
+def coefficients_from_alpha_bar(alpha_bar, mixing="classic"):
+    """(picture weight, noise weight) per step for a given classic-equivalent alpha_bar table, in a known mixing.
+
+    Inverse of equivalent_alpha_bar. Classic: sqrt(ab), sqrt(1 - ab). Flow: a + b = 1 with a / b = sqrt(ab / (1 - ab)).
+    This is how a recovered (or deliberately wrong) table is handed to a model that is not plain classic.
+    """
+    if mixing == "classic":
+        return classic_coefficients(alpha_bar)
+    if mixing != "flow":
+        raise ValueError(f"unknown mixing {mixing!r}")
+    ab = alpha_bar.double()
+    b = 1 / (1 + (ab / (1 - ab)).sqrt())  # ab = 1 -> b = 0, ab = 0 -> b = 1
+    return (1 - b).float(), b.float()
+
+
+CLASSIC_SCHEDULES = {"linear": linear_alpha_bar, "cosine": cosine_alpha_bar}
+
+
 def schedule_coefficients(name, num_steps=1000):
     """(picture weight, noise weight) per step for a named schedule."""
     if name == "flow":
         return flow_coefficients(num_steps)
-    return classic_coefficients({"linear": linear_alpha_bar, "cosine": cosine_alpha_bar}[name](num_steps))
+    return classic_coefficients(CLASSIC_SCHEDULES[name](num_steps))

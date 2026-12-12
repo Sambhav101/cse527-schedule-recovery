@@ -6,7 +6,8 @@ from diffusers import DDPMScheduler
 
 from noising import training_target
 from sampler import ddpm_step, make_noise, sample
-from schedules import cosine_alpha_bar, equivalent_alpha_bar, linear_alpha_bar, schedule_coefficients
+from schedules import (coefficients_from_alpha_bar, cosine_alpha_bar, equivalent_alpha_bar, linear_alpha_bar,
+                       schedule_coefficients)
 
 
 def test_linear_schedule_matches_published_answer_key():
@@ -105,3 +106,25 @@ def test_unsupported_output_and_mixing_combinations_are_refused():
         with pytest.raises(ValueError):
             sample(None, torch.ones(10), torch.zeros(10), torch.zeros(1), torch.zeros(10, 1),
                    prediction_type=prediction_type, coeffs=flow)
+
+
+@pytest.mark.parametrize("schedule", ["linear", "cosine", "flow"])
+def test_coefficients_from_alpha_bar_inverts_equivalent_alpha_bar(schedule):
+    a, b = schedule_coefficients(schedule, 100)
+    a2, b2 = coefficients_from_alpha_bar(equivalent_alpha_bar(a, b), "flow" if schedule == "flow" else "classic")
+    assert torch.allclose(a2, a, atol=1e-5) and torch.allclose(b2, b, atol=1e-5)
+
+
+def test_flow_model_sampled_with_a_table_gives_back_its_image():
+    """The table path used for Q7: the flow weights are rebuilt from alpha_bar alone and the oracle still lands on x0.
+    A tilted table (not the true one) must also run: the oracle is told the same weights the sampler derives."""
+    num_steps = 50
+    true_a, true_b = schedule_coefficients("flow", num_steps)
+    x0 = (torch.rand(1, 1, 8, 8, generator=torch.Generator().manual_seed(1)) * 1.6 - 0.8).expand(200, 1, 8, 8)
+    start, steps = make_noise(200, num_steps, 0, image_shape=(1, 8, 8))
+    for ab in (equivalent_alpha_bar(true_a, true_b), cosine_alpha_bar(num_steps)):
+        coeffs = coefficients_from_alpha_bar(ab, "flow")
+        assert torch.allclose(equivalent_alpha_bar(*coeffs), ab, atol=1e-6)
+        out = sample(_OracleUnet(x0, coeffs, "velocity"), ab, torch.arange(num_steps, dtype=torch.float32),
+                     start, steps, prediction_type="velocity", coeffs=coeffs)
+        assert torch.allclose(out, x0, atol=1e-3)

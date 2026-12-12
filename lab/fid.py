@@ -8,7 +8,8 @@ Per model: N class-balanced samples (labels 0..9 repeated; 1000 DDPM steps; EMA 
 torch-fidelity (Inception-v3 features, standard FID). Results append to --out/fid_results.json.
 Without --tables it uses the answer key for the schedule: it measures the model, not the probing.
 With --tables (JSON {tag: alpha_bar per step}) the sampler is given each table instead of the true one (same
-starting noise, so only the table differs); results are stored under "<model>/<tag>". Plain-noise classic models only.
+starting noise, so only the table differs); results are stored under "<model>/<tag>". The model's output type and
+mixing (classic / flow) still come from its answer key; only the alpha_bar per step is replaced.
 """
 
 import argparse
@@ -25,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from data import load_cifar10  # noqa: E402
 from sampler import make_noise, sample  # noqa: E402
-from schedules import equivalent_alpha_bar, schedule_coefficients  # noqa: E402
+from schedules import coefficients_from_alpha_bar, equivalent_alpha_bar, schedule_coefficients  # noqa: E402
 from stolen import load_answer_key, load_stolen_unet  # noqa: E402
 
 
@@ -86,11 +87,11 @@ def generate(model_dir, n, batch, out_dir, tag=None, table=None):
     num_steps = key["num_train_timesteps"]
     alpha_bar = key["alpha_bar"]
     if table is not None:
-        if coeffs is not None:
-            raise ValueError("a replacement table is only supported for plain-noise classic models")
         alpha_bar = torch.as_tensor(table, dtype=torch.float32)
         if len(alpha_bar) != num_steps:
             raise ValueError(f"table has {len(alpha_bar)} steps, the model has {num_steps}")
+        if coeffs is not None:  # v / velocity / flow: the picture and noise weights follow the table
+            coeffs = coefficients_from_alpha_bar(alpha_bar, key.get("mixing", "classic"))
     stem = name if tag is None else f"{name}__{tag}"
     chunks = []
     for c, start_idx in enumerate(range(0, n, batch)):
