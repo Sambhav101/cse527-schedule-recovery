@@ -30,15 +30,18 @@ def true_t_for_levels(true_alpha_bar, levels):
 
 
 def main(model="google/ddpm-cifar10-32", dataset="cifar10", class_label=None,
-         num_images=64, num_levels=40, seed=0, out_dir="figures", prefix="exp2", search_setup=False):
+         num_images=64, num_levels=40, seed=0, out_dir="figures", prefix="exp2", search_setup=False,
+         probe_images=None):
     """class_label: None for unconditional models; an int (e.g. the empty label) otherwise.
+
+    probe_images: ready-made clean probe images (N, 3, 32, 32) in [-1, 1] (Q4); replaces the `dataset` test images.
 
     search_setup: first find the mixing and label range (choose_probe_setup) instead of
     assuming classic mixing and labels 0..1000.
     """
     unet = load_stolen_unet(model)
-    x0, _ = load_probe_images(dataset, num_images, seed=seed)
-    labels = None if class_label is None else [class_label] * num_images
+    x0 = probe_images if probe_images is not None else load_probe_images(dataset, num_images, seed=seed)[0]
+    labels = None if class_label is None else [class_label] * len(x0)
     levels = log_snr_levels(num_levels)
 
     tic = time.time()
