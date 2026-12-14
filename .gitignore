@@ -10,3 +10,6 @@ presentation_assets/
 .venv-lab/
 lab_results_*.tar.gz
 report/results_standalone.html
+slides/template/
+slides/assets/
+slides/out/
