@@ -48,33 +48,37 @@ NOTES = [
      "These two MNIST models differ only in their schedule.\n"
      "Each one is recovered within about 2 steps of its own table, and about 100 steps from the other one.\n"
      "So yes, it can tell them apart."),
-    (45, "Harder hidden settings",
-     "[4:00] Now three harder cases.\n"
-     "v-prediction: the vote finds v, 20 out of 20.\n"
-     "Time labels from 0 to 1: the plain test is fooled, 302 steps off, and it gives no warning. "
-     "Searching over label ranges fixes it: 1.3 steps.\n"
-     "Flow matching: the plain test is fooled again. Trying both mixing recipes finds flow: 4.9 steps.\n"
-     "These fixes became the setup search, plus an order check that warns when a table looks wrong."),
+    (75, "Harder hidden settings",
+     "[4:00] Now three harder cases. The trick is the same every time: try each possibility, and keep whatever "
+     "gives the best clean image.\n"
+     "v-prediction: I don't know what the network outputs, so I read the output four ways and let the noise "
+     "levels vote. v wins, 20 out of 20.\n"
+     "Time labels from 0 to 1: the plain test is fooled, 302 steps off, and it gives no warning. So I try four "
+     "label scales, 0 to 1 up to 0 to 1000, and keep the smallest one that works as well as the best. 1.3 steps.\n"
+     "Flow matching: the plain test is fooled again, 58 steps off. So I add the noise both ways, classic and "
+     "flow, and keep the one the model cleans better. 4.9 steps.\n"
+     "Without these searches the plain test fails silently. They became the setup search, plus an order check "
+     "that warns when a table looks wrong."),
     (45, "Five CIFAR-10 models",
-     "[4:45] Now the real test: five CIFAR-10 models I trained, each hiding a different setting. No answer key.\n"
+     "[5:15] Now the real test: five CIFAR-10 models I trained, each hiding a different setting. No answer key.\n"
      "On every model the median error is about 1 step out of 1000, and every setting is found.\n"
      "To be honest about the worst column: the big errors are only at the noisiest end.\n"
      "And the v model failed my order check: its table goes backwards three times, all at that same noisy end."),
     (55, "Image quality",
-     "[5:30] A close table is nice, but do the images match?\n"
+     "[6:00] A close table is nice, but do the images match?\n"
      "Same model, same starting noise. True table, recovered table, wrong table.\n"
      "The recovered images look the same as the true ones. The wrong table ruins them.\n"
      "In numbers, FID, lower is better: true 14.58, recovered 14.79, wrong 227.\n"
      "So the recovered table costs about 0.2 to 0.6 FID. A wrong one costs over 200.\n"
      "One note: the pictures are from the Google model, and the FID numbers are from my trained models."),
     (40, "Which probe images?",
-     "[6:25] Do you need the training data to probe? If so, this would be much less useful.\n"
+     "[6:55] Do you need the training data to probe? If so, this would be much less useful.\n"
      "I tried six kinds of probe images.\n"
      "CIFAR-100 works. The model's own samples work. Even MNIST digits work.\n"
      "Smooth gradients are worse, and pure noise fails completely.\n"
      "So no training data is needed, but the probes should look like real images."),
     (55, "Takeaways, limits and extensions",
-     "[7:05] To wrap up.\n"
+     "[7:35] To wrap up.\n"
      "Probing alone, with no config and no training data, recovered the schedule on all eleven models. "
      "The median error was under 7 steps out of 1000, and about 1 step on CIFAR-10.\n"
      "It also found the output type, the mixing and the label range.\n"
@@ -84,4 +88,4 @@ NOTES = [
      "Next steps: latent models like Stable Diffusion, and fast few-step samplers.\n"
      "Thank you. Happy to take questions."),
 ]
-assert sum(s for s, _, _ in NOTES) == 480
+assert sum(s for s, _, _ in NOTES) == 510
