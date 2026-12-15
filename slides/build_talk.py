@@ -4,7 +4,7 @@
 
 Needs: Google Chrome, figures/ (from the experiments), slides/assets/ (SBU logos and backgrounds, not committed).
 Look and CSS are shared with the CSE 510 talk (scenic-drone-simulator/talk/build_talk.py).
-Every number is from figures/exp8_*_summary.json / logs/fid_results.json / logs/q4_table.txt; speaker notes name their sources.
+Every number is from figures/exp8_*_summary.json / logs/fid_results.json / logs/q4_table.txt (sources are listed in notes.py).
 """
 import shutil
 import subprocess
@@ -77,7 +77,7 @@ S.append(slide("Motivation", '''
 <p class="lead2" style="margin:0 0 22px">Model weights circulate without their settings</p>
 <div class="cards">
 <div class="card"><h2>Usability</h2><p class="cs">settings are set by hand</p>
-<ul><li>Stable Diffusion 2 (768) predicts v; that setting sits in a separate YAML file users must place next to the checkpoint</li>
+<ul><li>Stable Diffusion 2 (768) predicts v; that setting sits in a separate config file the user must supply</li>
 <li>ComfyUI has a node where users choose the prediction type by hand</li><li>A probing test could set these automatically</li></ul></div>
 <div class="card"><h2>Security</h2><p class="cs">is a hidden config a barrier?</p>
 <ul><li>If weights leak, the schedule is not documented</li><li>Our results: probing recovers it in minutes</li></ul></div>

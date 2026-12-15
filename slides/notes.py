@@ -1,30 +1,86 @@
-"""Speaker notes for the 8-minute talk (build_talk.py writes them to speaker_notes.md).
-Each entry: (planned seconds, slide title, notes). Sources are named at the end of each note."""
+"""Speaker notes for the 8-minute talk (build_talk.py writes them to speaker_notes.md; to_pptx.py and
+notes_pages.py put them under each slide). Each entry: (planned seconds, slide title, notes).
+Written to be spoken at about 120 words a minute: short sentences, one idea each, numbers as they appear on the slide.
+Every number comes from the report (report/cvpr/main.tex) and its sources: figures/*_summary.json,
+logs/fid_results.json, logs/q4_table.txt."""
 
 NOTES = [
     (10, "Recovering a hidden noise schedule",
-     "[0:10] Hi, I'm Sambhav. If you get a diffusion model's weights without its noise schedule, can you recover the schedule by probing the model? I'll show you can, to within a few steps out of a thousand."),
+     "[0:00] Hi, I'm Sambhav.\n"
+     "My question: if you only have a diffusion model's weights, can you find its hidden settings by probing it?"),
     (40, "Motivation",
-     "[0:40] Why does this matter? Three reasons. Usability: weights circulate without their settings. Stable Diffusion 2's 768 model predicts v, and that setting lives in a separate YAML file users must place next to the checkpoint; ComfyUI has a node where users pick the prediction type by hand. A probing test could set this automatically. Security: if weights leak, is the hidden configuration a barrier? Our results say no; probing recovers it in minutes. Understanding: calibration asks which time label the model associates with each noise level, and where that differs from training it shows where the model is unsure.\nSource: report, 'Why recovering the schedule matters' (links to the SD2 guide and ComfyUI docs)."),
+     "[0:10] Why care? Three reasons.\n"
+     "Usability. Weights often travel without their settings. Stable Diffusion 2's 768 model predicts v, and that "
+     "lives in a separate config file. ComfyUI even has a node where you pick this by hand. A probe could set it "
+     "for you.\n"
+     "Security. If weights leak, is the missing config a real barrier? We'll see it isn't.\n"
+     "Understanding. Probing shows which noise level the model links to each time step."),
     (35, "The setup",
-     "[1:20] The setup. I pretend I stole the weights: nobody told me the schedule, the prediction target, the time scaling or the mixing recipe. The first stolen model is Google's DDPM for CIFAR-10, 35.7 million parameters. To test other hidden settings I trained my own: five MNIST models and five CIFAR-10 models, one each for linear, cosine, v-prediction, time labels 0 to 1, and flow matching. The code loads only the weights; the answer key sits behind a separate function that only the grader calls."),
+     "[0:50] Here's the game. I pretend I stole the weights. Nobody told me the schedule, the output type, "
+     "the time scaling, or the mixing.\n"
+     "My first model is Google's DDPM for CIFAR-10.\n"
+     "To test other hidden settings, I trained ten of my own: five on MNIST and five on CIFAR-10. Each one hides "
+     "one setting.\n"
+     "The true settings sit in a separate file. Only the grader reads it."),
     (35, "The problem",
-     "[1:55] Why a wrong table is bad. Same model, same starting noise, only the table changes. The true linear table gives clean images. A cosine table gives gray mush: image contrast is about a third of what it should be, RMS 0.167 against 0.534. A constant step, 250, 500 or 750, gives abstract patterns or pure noise. So you need the right table and the right step number.\nSource: Experiment 1."),
+     "[1:25] Why does a wrong table hurt?\n"
+     "Same model, same starting noise. Only the table changes.\n"
+     "The true table gives clean images. A cosine table gives gray mush, about a third of the normal contrast.\n"
+     "And if you give the model a fixed step, 250, 500 or 750, you get patterns or pure noise.\n"
+     "So you need the right table."),
     (50, "How probing works",
-     "[2:30] The idea. I know how much noise I add, because I add it myself. I take a clean image, add a known amount of noise, and show the noisy image to the model at every step t from 0 to 999, always the same noisy image. At each t I measure the error of the model's cleaned-up guess. This is a real probe of my linear model: at t = 100 the guess is still noisy, at t = 600 it is noisy again, and at t = 281 it is cleanest. So noise level 0.436 belongs to step 281; the model told us its own table. I repeat at 40 noise levels and fill in the 1000 steps between. No answer key is used; it only grades afterwards."),
+     "[2:00] Here's the key idea. I add the noise myself, so I know exactly how much there is.\n"
+     "Step one: add a known amount of noise to a clean image.\n"
+     "Step two: show that same noisy image to the model at every step, 0 to 999.\n"
+     "Step three: at each step, check how good the model's cleaned-up guess is.\n"
+     "In this example the guess is best at step 281. So this noise level belongs to step 281.\n"
+     "Step four: repeat at 40 noise levels, and fill in the rest of the table."),
     (40, "Google CIFAR-10 model",
-     "[3:20] First test, the Google model, treated as stolen. Red dots are what probing recovered, black is the true table. Median error is 0.9 steps out of 1000, and the output type is found by a vote: noise, 20 of 20. The weak spot is the noisiest end: for true steps 885 to 967 the recovered step sticks near 990, 23 to 105 steps off, because the model hardly depends on t there. Everywhere below step 830, 32 levels, median error is 0.6 and the worst is 38.\nSource: Experiment 2, results_by_region.csv."),
+     "[2:50] First test: the Google model.\n"
+     "Red is what probing found. Black is the true table.\n"
+     "The median error is 0.9 steps out of 1000. A vote also finds the output type: noise, 20 out of 20.\n"
+     "The weak spot is the noisiest end, at the top right. There the model barely uses the step, so the answer "
+     "sticks near 990. That's up to 105 steps off.\n"
+     "Below step 830, the worst error is 38."),
     (30, "MNIST: linear vs cosine",
-     "[4:00] Two MNIST models that differ only in their schedule. Probing lands within 1.2 and 1.7 steps of each model's own table and about 100 steps from the other one. The pictures show why that matters: the linear model with a cosine schedule is noisy, and the cosine model with a linear schedule gives scribbles.\nSource: Experiment 3."),
+     "[3:30] Can it tell two schedules apart?\n"
+     "These two MNIST models differ only in their schedule.\n"
+     "Each one is recovered within about 2 steps of its own table, and about 100 steps from the other one.\n"
+     "So yes, it can tell them apart."),
     (45, "Harder hidden settings",
-     "[4:30] Three harder cases, all MNIST. v-prediction: a vote across noise levels finds v, 20 of 20, median error 6.8. Time labels 0 to 1: the plain test is fooled with no warning, 302 steps off; searching over label ranges fixes it, 1.3 steps, on 8 of 8 seeds. Flow matching: with classic mixing the vote is fooled and says v, median 58; trying both mixing recipes finds flow with velocity output, 4.9. These fixes became the setup search, plus an order check that flags this kind of failure.\nSource: Experiments 4 to 6."),
+     "[4:00] Now three harder cases.\n"
+     "v-prediction: the vote finds v, 20 out of 20.\n"
+     "Time labels from 0 to 1: the plain test is fooled, 302 steps off, and it gives no warning. "
+     "Searching over label ranges fixes it: 1.3 steps.\n"
+     "Flow matching: the plain test is fooled again. Trying both mixing recipes finds flow: 4.9 steps.\n"
+     "These fixes became the setup search, plus an order check that warns when a table looks wrong."),
     (45, "Five CIFAR-10 models",
-     "[5:15] Now the real test: five CIFAR-10 models I trained for 50,000 steps each, differing in table, output type, time labels and mixing, calibrated with no answer key. On every one the median error is 0.8 to 1.1 steps out of 1000. The honest part is the worst-case column: errors above 20 steps happen only at the noisiest end, log signal-to-noise of minus 6.9 or lower. Also, the v-prediction model failed my order check, and I have not found out why.\nSource: Experiment 8, figures/exp8_*."),
+     "[4:45] Now the real test: five CIFAR-10 models I trained, each hiding a different setting. No answer key.\n"
+     "On every model the median error is about 1 step out of 1000, and every setting is found.\n"
+     "To be honest about the worst column: the big errors are only at the noisiest end.\n"
+     "And the v model failed my order check. I haven't found out why yet."),
     (55, "Image quality",
-     "[6:00] Matching a table is nice, but do the images match? Top: same model, same starting noise, sampled with the true table, my recovered table, the recovered table extended at the noisy end, and a wrong cosine table. The first three look the same. FID from 10,000 images, lower is better: true 14.58, recovered 14.79, wrong cosine 226.89. The recovered table costs about 0.2 to 0.6 FID, one to three times the gap between two draws of the same table, 0.10 and 0.29. Flow model: 14.38, 14.60, 289.04. FID at 10,000 samples is biased high, so only compare conditions, and my noise estimate is two pairs of draws. (The picture is the Google model; the FID numbers are from my trained models.)\nSource: Experiment 7 and logs/fid_results.json."),
+     "[5:30] A close table is nice, but do the images match?\n"
+     "Same model, same starting noise. True table, recovered table, wrong table.\n"
+     "The recovered images look the same as the true ones. The wrong table ruins them.\n"
+     "In numbers, FID, lower is better: true 14.58, recovered 14.79, wrong 227.\n"
+     "So the recovered table costs about 0.2 to 0.6 FID. A wrong one costs over 200.\n"
+     "One note: the pictures are from the Google model, and the FID numbers are from my trained models."),
     (40, "Which probe images?",
-     "[6:55] What images do I need to probe with? If you need the training data, the method is much less useful. I tried six sources on a linear and a flow model. CIFAR-100 works nearly as well, so do the model's own samples, and even MNIST digits are within about 2 steps for the linear model and 8 for the flow model. Smooth gradients degrade it, and on the linear model it picked the wrong mixing; pure noise fails completely. So no training data is needed, but probes need image-like detail. Why gradients and noise fail I have not tested.\nSource: logs/q4_table.txt. Two models, one seed, 64 images each."),
+     "[6:25] Do you need the training data to probe? If so, this would be much less useful.\n"
+     "I tried six kinds of probe images.\n"
+     "CIFAR-100 works. The model's own samples work. Even MNIST digits work.\n"
+     "Smooth gradients are worse, and pure noise fails completely.\n"
+     "So no training data is needed, but the probes should look like real images."),
     (55, "Takeaways, limits and extensions",
-     "[7:20] To wrap up. Probing alone, with no config and no training data, recovered the schedule on all eleven models, with median error 0.8 to 6.8 steps out of a thousand and about one step on the CIFAR-10 models, and found the output type, the mixing and the label range. Images from the recovered table score within 0.2 to 0.6 FID of the true table; a wrong table is catastrophic. Limits: the noisiest end is not recovered, with errors up to 114 steps, and models that do not take t as input cannot be probed this way. Possible extensions: latent models like Stable Diffusion, and distilled few-step samplers. Thank you."),
+     "[7:05] To wrap up.\n"
+     "Probing alone, with no config and no training data, recovered the schedule on all eleven models. "
+     "The median error was under 7 steps out of 1000, and about 1 step on CIFAR-10.\n"
+     "It also found the output type, the mixing and the label range.\n"
+     "And the recovered table makes images almost as good as the true one.\n"
+     "Limits: the noisiest end is not recovered, and models that don't take a time step as input can't be probed "
+     "this way.\n"
+     "Next steps: latent models like Stable Diffusion, and fast few-step samplers.\n"
+     "Thank you. Happy to take questions."),
 ]
 assert sum(s for s, _, _ in NOTES) == 480
