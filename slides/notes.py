@@ -58,7 +58,7 @@ NOTES = [
      "[4:45] Now the real test: five CIFAR-10 models I trained, each hiding a different setting. No answer key.\n"
      "On every model the median error is about 1 step out of 1000, and every setting is found.\n"
      "To be honest about the worst column: the big errors are only at the noisiest end.\n"
-     "And the v model failed my order check. I haven't found out why yet."),
+     "And the v model failed my order check: its table goes backwards three times, all at that same noisy end."),
     (55, "Image quality",
      "[5:30] A close table is nice, but do the images match?\n"
      "Same model, same starting noise. True table, recovered table, wrong table.\n"

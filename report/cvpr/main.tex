@@ -100,7 +100,7 @@ CIFAR-10 labels $0..1$ & time scaling & 0.9 & 53.0 & range $0..1$ (near tie) & 2
 CIFAR-10 flow & flow mixing, velocity & 1.1 & 19.9 & flow, velocity (20/20) & -- \\
 \bottomrule
 \end{tabular}
-\caption{Schedule recovery on eleven models without an answer key: median and maximum $|t^*-t_{\text{true}}|$ over 40 levels, in steps out of 1000, one seed per model. \emph{Simple test}: classic mixing and labels $0..999$ without the setup search, shown for the settings it cannot handle (--: not needed). $^\ddagger$The order check warns on this model.}
+\caption{Schedule recovery on eleven models without an answer key: median and maximum $|t^*-t_{\text{true}}|$ over the probe levels inside each model's trained range (38 of 40 for linear schedules, all 40 otherwise), in steps out of 1000, one seed per model. \emph{Simple test}: classic mixing and labels $0..999$ without the setup search, shown for the settings it cannot handle (--: not needed). $^\ddagger$The order check warns on this model.}
 \label{tab:main}
 \end{table*}
 

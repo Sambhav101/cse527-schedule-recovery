@@ -162,7 +162,7 @@ S.append(slide("Five CIFAR-10 models", f'''
 <div class="col" style="width:600px">
 <div class="stat"><span class="huge">0.8 to 1.1</span><span class="st">steps of 1,000: median error on all five models</span></div>
 <div class="stat" style="margin-top:20px"><span class="huge" style="color:{BLUE}">20+ steps</span><span class="st">only at the noisiest end (log-SNR of &minus;6.9 or lower)</span></div>
-<p class="small" style="margin-top:12px">Red points: recovered by probing. Black: true table, used only for grading. The v model fails the order check; cause unknown.</p>
+<p class="small" style="margin-top:12px">Red points: recovered by probing. Black: true table, used only for grading. The v model fails the order check: 3 reversals, all at the noisiest end.</p>
 </div></div>'''))
 
 # 10 ── FID
