@@ -13,3 +13,24 @@ report/results_standalone.html
 slides/template/
 slides/assets/
 slides/out/
+
+# LaTeX build files
+report/cvpr/*.aux
+report/cvpr/*.log
+report/cvpr/*.bbl
+report/cvpr/*.blg
+report/cvpr/*.out
+report/cvpr/*.brf
+report/cvpr/main_long.tex
+report/cvpr_overleaf.zip
+*.zip
+
+# Personal notes and machine-specific checklists (kept locally, not published)
+PROGRESS.md
+HISTORY.md
+PC_SETUP.md
+lab/README.md
+report/results.html
+report/build_standalone.py
+report/cvpr/fig/exp1_damage.png
+report/cvpr/fig/exp7_recovered_sampling.png

@@ -4,7 +4,7 @@
 
 Needs: Google Chrome, figures/ (from the experiments), slides/assets/ (SBU logos and backgrounds, not committed).
 Look and CSS are shared with the CSE 510 talk (scenic-drone-simulator/talk/build_talk.py).
-Every number is from PROGRESS.md / logs/fid_results.json / logs/q4_table.txt; speaker notes name their sources.
+Every number is from figures/exp8_*_summary.json / logs/fid_results.json / logs/q4_table.txt; speaker notes name their sources.
 """
 import shutil
 import subprocess
@@ -26,7 +26,7 @@ LIGHTRED = "#D52027"
 # (probe source, median step error linear model, flow model): logs/q4_table.txt
 Q4 = [("CIFAR-10 (baseline)", 0.8, 1.1), ("CIFAR-100", 1.1, 2.6), ("Own samples", 0.6, 1.8),
       ("MNIST digits", 2.0, 7.8), ("Smooth gradients", 29.0, 8.7), ("Pure noise", 657.2, 500.0)]
-# (model, median, worst) steps of 1000: figures/exp8_*_summary.json, PROGRESS.md
+# (model, median, worst) steps of 1000: figures/exp8_*_summary.json
 EXP8 = [("Linear table", 0.8, 96.8), ("Cosine table", 0.9, 12.1), ("Predicts v", 0.8, 113.8),
         ("Time labels 0 to 1", 0.9, 53.0), ("Flow matching", 1.1, 19.9)]
 
@@ -189,18 +189,18 @@ S.append(slide("Which probe images?", f'''
 </div>'''))
 
 # 12 ── wrap
-S.append(slide("Takeaways and limits", '''
-<div class="two" style="gap:72px">
-<div class="half"><h2 class="blue">What we showed</h2>
-<ul class="big-list tight" style="font-size:34px"><li>Probing alone recovers the schedule on 11 models with no config: median error 0.8 to 6.8 steps of 1,000 (about 1 on CIFAR-10)</li>
+S.append(slide("Takeaways, limits and extensions", '''
+<ul class="big-list tight" style="font-size:32px"><li>Probing alone recovers the schedule on 11 models with no config: median error 0.8 to 6.8 steps of 1,000 (about 1 on CIFAR-10)</li>
 <li>It also finds the output type, mixing and label range</li>
 <li>Recovered table: within 0.2 to 0.6 FID of the true one; a wrong table: 227 to 289</li>
-<li>No training data needed</li></ul></div>
-<div class="half"><h2 class="red">What is left</h2>
-<ul class="big-list tight" style="font-size:34px"><li>Noisiest end not recovered (errors up to 114 steps)</li>
-<li>FID on 2 of 5 models, one seed; the v model&rsquo;s gap (24 vs about 14) is unexplained</li>
-<li>Models that do not take t as input cannot be probed this way</li>
-<li>Next: latent models such as Stable Diffusion, few-step distilled samplers</li></ul></div>
+<li>No training data needed</li></ul>
+<div class="two" style="gap:72px;margin-top:36px">
+<div class="half"><h2 class="red">Limits</h2>
+<ul class="big-list tight" style="font-size:32px"><li>Noisiest end not recovered (errors up to 114 steps)</li>
+<li>Models that do not take t as input cannot be probed this way</li></ul></div>
+<div class="half"><h2 class="blue">Possible extensions</h2>
+<ul class="big-list tight" style="font-size:32px"><li>Latent models such as Stable Diffusion</li>
+<li>Few-step distilled samplers</li></ul></div>
 </div>'''))
 
 CSS = f'''

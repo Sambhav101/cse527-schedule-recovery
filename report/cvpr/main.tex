@@ -1,0 +1,219 @@
+% CSE 527 final report, in CVPR format (official cvpr.sty from github.com/cvpr-org/author-kit).
+% Build: cd report/cvpr && pdflatex main && bibtex main && pdflatex main && pdflatex main
+\documentclass[10pt,twocolumn,letterpaper]{article}
+
+\usepackage[pagenumbers]{cvpr}      % camera-ready look, with page numbers (draft)
+
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{microtype}
+\newcommand{\TODO}[1]{\textbf{\color{red}[TODO: #1]}}
+\DeclareMathOperator*{\argmin}{arg\,min}
+\newcommand{\xhat}{\hat{x}_0}
+\newcommand{\snr}{\lambda}
+\renewcommand{\topfraction}{0.85}
+\renewcommand{\dbltopfraction}{0.8}
+\renewcommand{\textfraction}{0.1}
+\newcommand{\gmodel}{\texttt{google/\allowbreak ddpm-\allowbreak cifar10-\allowbreak 32}}
+
+\definecolor{cvprblue}{rgb}{0.21,0.49,0.74}
+\usepackage[pagebackref,breaklinks,colorlinks,allcolors=cvprblue]{hyperref}
+
+\def\confName{CVPR}
+\def\confYear{2027}
+
+\title{Stolen Schedules: Recovering a Diffusion Model's Hidden Noise Schedule, Output Type, Time Scaling and Mixing by Probing}
+
+\author{Sambhav Shrestha\\
+CSE 527, Stony Brook University\\
+{\small \today}
+}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Weights alone are not enough to sample from a diffusion model. A sampler also needs the noise schedule, what the network outputs ($\epsilon$, $x_0$, $v$ or a flow velocity), how time is written to the network, and how picture and noise are mixed, and these settings often travel separately from the weights.
+We ask whether they can be recovered from the weights alone by probing.
+We noise images by known amounts, show each noisy image to the model at every candidate time label, and keep the label with the lowest error in the model's clean-image estimate; a vote across noise levels finds the output type, and a small search finds the mixing recipe and the label range.
+On eleven models, one pretrained and ten that we trained on MNIST and CIFAR-10 to hide different settings, this recovers the schedule with a median error of 0.8 to 6.8 steps out of 1000. It finds the output type on every model, and the mixing and label range on the models that hide them, without an answer key.
+On two CIFAR-10 models, sampling with a recovered table costs 0.2 to 0.6 FID, while a wrong table costs over 200.
+No training data is needed: CIFAR-100, MNIST digits and the model's own samples work as probes, smooth gradients degrade recovery, and pure noise fails.
+The noisiest end of the schedule is not recovered, and we test small pixel-space models only.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+A diffusion model is trained with a noise schedule, a rule for how much noise an image contains at each time step. To generate images, the sampler must use the same rule, and it must also know what the network outputs and how time is written to it. These settings are small, but a wrong one ruins the samples, and they are not always stored with the weights. The Stable Diffusion 2 768-pixel model predicts $v$, and its settings live in a separate YAML config that the user must supply~\cite{sd2repo}; ComfyUI has a node where the user picks the sampling type by hand~\cite{comfyui}. If weights leak, is the hidden configuration a meaningful barrier? Our results suggest that it is not: calibration took 175 to 225\,s per CIFAR-10 model on one A100 GPU.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{fig/probing_example.png}
+  \caption{One probe on a linear CIFAR-10 model. A clean image is noised at a level we choose (0.436) and shown to the model at different labels $t$, and the model's clean-image guess is scored against the true image. The error is lowest at $t^*=281$ (the full 64-image calibration gives 282).}
+  \label{fig:teaser}
+\end{figure}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.6\textwidth]{fig/silent_failure_mnist_unit.png}
+  \caption{The MNIST model shown labels $t/1000$, in log-SNR. Left: the simple test returns a confident but scrambled table, with no warning. Right: after the setup search and the tie rule, the recovered table (red) lies on the true schedule (black).}
+  \label{fig:silent}
+\end{figure*}
+
+We treat the weights as stolen: we may call the network, but we know nothing about its training. We add known noise to images, show each noisy image to the model at every candidate time label, and keep the label whose clean-image estimate has the lowest error (Fig.~\ref{fig:teaser}). Repeating this at 40 noise levels gives a table from label to noise level. The published configuration sits behind a function that only the evaluation code calls; the probing code never imports it.
+
+\textbf{Contributions.} (1)~A black-box probing procedure that recovers the schedule, the output type, the mixing recipe (classic or flow) and the label range from forward passes alone. (2)~An evaluation on eleven models that hide different settings, including a silent failure of the simple test: a confident but scrambled table, 302 steps off, with no warning. (3)~Two downstream tests: sampling and FID with the recovered table, and a study of which probe images work, which shows that no training data is needed. Code and results are at \url{https://github.com/Sambhav101/cse527-schedule-recovery}.
+
+
+
+\section{Related Work}
+\label{sec:related}
+Model stealing recovers a model's parameters from its prediction API~\cite{tramer2016stealing}, and hyperparameter stealing recovers training settings, such as the regularization weight, from a trained model~\cite{wang2018hyperparameters}. We ask the same kind of question for diffusion models: how to sample from stolen weights whose settings are missing.
+
+DDPM~\cite{ho2020ddpm} predicts the added noise and uses a linear schedule; the cosine schedule~\cite{nichol2021improved} keeps more signal at the middle steps. Networks can instead predict $x_0$ or $v$~\cite{salimans2022progressive}. Flow matching and rectified flow~\cite{lipman2023flow,liu2023rectified}, used in recent large text-to-image models~\cite{esser2024sd3}, mix picture and noise linearly and predict a velocity. We recover which of these a model uses.
+
+Sun et al.~\cite{sun2025noise} study models trained \emph{without} noise conditioning; most degrade gracefully, and one variant fails badly. Kadkhodaie et al.~\cite{kadkhodaie2026blind} analyze blind models whose network does not receive the noise amplitude, derive the implicit schedule that such a model follows, and show that the noise level can be estimated from a single sample. We study the opposite case: the model does take a label, and we ask what noise level each label means. The Time-Shift Sampler~\cite{li2024timeshift} re-selects the conditioning time step for each sample by matching its variance, without retraining, to reduce exposure bias. NoiseShift~\cite{he2025noiseshift} re-indexes the noise conditioning for low-resolution generation, using a one-time calibration on a few hundred images. Lin et al.~\cite{lin2023flawed} show that common schedules leave a non-zero SNR at the last step and rescale them to zero terminal SNR. These works adjust the label-to-noise mapping of models whose settings are known; we \emph{measure} that mapping for a model whose settings are unknown.
+
+\begin{table*}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}llccll@{}}
+\toprule
+ & & \multicolumn{2}{c}{Error (steps)} & & Simple test \\
+\cmidrule(lr){3-4}
+Model & Hidden setting & Median & Max & Found by probing & median / max \\
+\midrule
+\gmodel{} (pretrained) & linear schedule, $\epsilon$ & 0.9 & 105 & $\epsilon$ (20/20 votes) & -- \\
+\midrule
+MNIST linear & linear schedule, $\epsilon$ & 1.2 & 34 & $\epsilon$ (20/20) & -- \\
+MNIST cosine & cosine schedule & 1.7 & 9 & $\epsilon$ (20/20) & -- \\
+MNIST $v$ & $v$ output & 6.8 & 62 & $v$ (20/20) & -- \\
+MNIST labels $0..1$ & time scaling & 1.3 & 16 & range $0..1$ (8 of 8 runs) & 302 / 885 \\
+MNIST flow & flow mixing, velocity & 4.9 & 16 & flow, velocity (20/20) & 58 / 977 \\
+\midrule
+CIFAR-10 linear & linear schedule, $\epsilon$ & 0.8 & 96.8 & $\epsilon$ (20/20) & -- \\
+CIFAR-10 cosine & cosine schedule & 0.9 & 12.1 & $\epsilon$ (20/20) & -- \\
+CIFAR-10 $v$ & $v$ output & 0.8 & 113.8 & $v$ (20/20)$^\ddagger$ & -- \\
+CIFAR-10 labels $0..1$ & time scaling & 0.9 & 53.0 & range $0..1$ (near tie) & 281.9 / 832.1 \\
+CIFAR-10 flow & flow mixing, velocity & 1.1 & 19.9 & flow, velocity (20/20) & -- \\
+\bottomrule
+\end{tabular}
+\caption{Schedule recovery on eleven models without an answer key: median and maximum $|t^*-t_{\text{true}}|$ over 40 levels, in steps out of 1000, one seed per model. \emph{Simple test}: classic mixing and labels $0..999$ without the setup search, shown for the settings it cannot handle (--: not needed). $^\ddagger$The order check warns on this model.}
+\label{tab:main}
+\end{table*}
+
+\section{Setup and Method}
+\label{sec:method}
+\paragraph{What is hidden.}
+A diffusion model learns to clean a noisy image $x=a\,x_0+b\,\epsilon$, a mix of a clean image $x_0$ and Gaussian noise $\epsilon$. Besides $x$, the network receives a time label $t$ that tells it how noisy $x$ is. We measure the noise by the log signal-to-noise ratio $\snr=\ln(a^2/b^2)$. Four things are hidden: (1)~the \emph{schedule}, which noise level each label means; (2)~the \emph{output type}: the noise $\epsilon$, the clean image $x_0$, $v=a\epsilon-bx_0$~\cite{salimans2022progressive}, or the flow velocity $\epsilon-x_0$; (3)~the \emph{label range}, $0..999$ or $0..1$; and (4)~the \emph{mixing}: classic ($a^2+b^2=1$~\cite{ho2020ddpm}) or flow ($a+b=1$~\cite{liu2023rectified}). A flow mix, rescaled, is a classic mix, so we grade every model on the same log-SNR scale. The goal is to recover the table from label to noise level and the three settings, using forward passes only. Errors are in \emph{steps} out of 1000.
+
+\paragraph{Calibration: finding the schedule.}
+Because we add the noise ourselves, we know its level, and we can ask the model which label fits it best:
+(1)~pick 40 noise levels, evenly spaced in log-SNR from $-10$ to $10$;
+(2)~at each level, noise 64 probe images with noise drawn once;
+(3)~show this same noisy batch to the model at every candidate label $t$, turn the output into a clean-image guess $\xhat$, and measure its error
+\begin{equation}
+E(t)=\tfrac{1}{n}\textstyle\sum_{i}\|\xhat^{(i)}(t)-x_0^{(i)}\|^2 ;
+\end{equation}
+(4)~the label with the lowest error, $t^*$, is the model's label for that level.
+The 40 pairs $(t^*,\snr)$ form the recovered table. We search coarse-to-fine: every 20 labels, then every label within 20 of the best. Each output type has its own formula for $\xhat$ (for $\epsilon$: $\xhat=(x-b\hat\epsilon)/a$), so scoring in $\xhat$ puts all types in the same units.
+
+\paragraph{Output type: a vote.}
+We read the output in all four ways. At each level, the reading with the lowest error gets one vote, and the majority wins. Only the 20 middle levels ($-5\le\snr\le5$) vote: at extreme noise the $\epsilon$ formula divides by a tiny $a$, which unfairly favors $v$.
+
+\paragraph{Mixing and label range: a setup search.}
+The simple test assumes classic mixing and labels $0..999$, and models that differ are mis-read without any warning (Fig.~\ref{fig:silent}). So we first try both mixings and the label ranges $0..M$, $M\in\{1,10,100,1000\}$, at three middle levels. We keep the mixing with the lower error, and the smallest range within 1\% of the best error (the \emph{tie rule}): a range that is too large costs almost nothing, so the lowest error alone picked a wrong range on 1 of 4 seeds.
+
+\paragraph{Order check.}
+A real table only goes one way: more noise, larger label. We warn when the recovered table jumps backwards by more than $M/10$, or reverses more than 5 times out of 40 levels. The check needs no answer key.
+
+\section{Experiments}
+\label{sec:exp}
+\textbf{Models.}
+We test one pretrained model, \gmodel{} (35.7M parameters, loaded with Diffusers~\cite{vonplaten2022diffusers}), and ten models we trained ourselves: five on MNIST~\cite{lecun1998mnist} (1.62M parameters, 8000 steps) and five on CIFAR-10~\cite{krizhevsky2009cifar} (9.53M parameters, 50{,}000 steps, about 65 minutes each on one A100). Each trained model changes one setting of a linear $\epsilon$ model: a cosine schedule, $v$ output, labels $0..1$, or flow mixing with velocity output. Only the weights are loaded; the true settings sit in a separate file used only for grading. We probe with 64 test images, 40 levels, the empty class label and seed 0.
+
+\textbf{Training details.}
+Our models are class-conditional Diffusers U-Nets, trained with Adam (learning rate $2\times10^{-4}$), batch size 128, and a class label that is dropped 10\% of the time. We sample from an exponential moving average of the weights (decay 0.999).
+
+\textbf{Pretrained model.}
+The recovered table is 0.9 steps off at the median (Fig.~\ref{fig:recovery}). It is within 6 steps everywhere below label 600, but it fails at the noisiest end: for true labels 885 to 967 the error curve is flat, and the recovered label sticks near 990, up to 105 steps off. The vote correctly says $\epsilon$ on 20 of 20 levels, which the published configuration does not state.
+
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=0.8\linewidth]{fig/exp2_recovered_schedule_logsnr_only.png}
+  \caption{Recovered table for \gmodel{} (red; bars: labels whose error is within 1\% of the lowest) over the true linear schedule (black), in log-SNR. The noisiest end is not recovered.}
+  \label{fig:recovery}
+\end{figure}
+
+\textbf{Hidden settings on MNIST.}
+Every hidden setting is found (Table~\ref{tab:main}). The linear and cosine models are 1.2 and 1.7 steps from their own tables but about 100 steps from each other's, so the test tells schedules apart. The $v$ model is found as $v$ (20 of 20 votes), 6.8 steps off. Two settings fool the simple test without any warning: with labels $0..1$ the table is scrambled, 302 steps off (Fig.~\ref{fig:silent}, left), and the flow model is read as $v$, 58 steps off. The setup search fixes both: 1.3 steps on 8 of 8 runs (Fig.~\ref{fig:silent}, right) and 4.9 steps. The 1\% tie rule was set on these runs, so the CIFAR-10 models are the fair test.
+
+\textbf{Five CIFAR-10 models.}
+On all five, the setup search finds the right mixing, label range and output type, and the median error is 0.8 to 1.1 steps (Table~\ref{tab:main}). Every error above 20 steps is at the noisiest end ($\snr\le-6.9$). Two weak spots: on the labels-$0..1$ model the right range wins only through the tie rule (a near tie with $0..10$ and $0..100$), and the $v$ model fails the order check (largest reversal 140 steps), for a reason we did not trace.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{fig/samples_true_recovered_wrong.png}
+  \caption{Sampling \gmodel{} from the same 16 starting noises with three tables: the true linear table, the table recovered by probing (no answer key), and a wrong cosine table. The recovered table gives nearly the same images as the true one (image RMS 0.541 against 0.534); the wrong table gives noisy, low-contrast images (RMS 0.165).}
+  \label{fig:samples}
+\end{figure}
+
+\textbf{Does the recovered table generate well?}
+On \gmodel{}, sampling with the recovered table (1.7 steps off at the median) gives nearly the same images as the true table, while a wrong cosine table ruins them (Fig.~\ref{fig:samples}). Ignoring time does not work either: telling the model the same label at every step (250, 500 or 750) gives high-contrast patterns, noisy blobs or pure noise. To put a number on it, we measured FID~\cite{heusel2017fid} with torch-fidelity~\cite{obukhov2020torchfidelity} on the linear and flow CIFAR-10 models (Table~\ref{tab:fid}). The recovered table costs 0.2 to 0.6 FID, while two draws of the true table differ by 0.1 to 0.3, so the cost is small; with two pairs of draws this is a rough size. A wrong table costs over 200. An \emph{extended} table, with the unreliable noisiest levels replaced by a straight-line fit in log-SNR, does not help. FID at 10{,}000 samples is biased upward, so these values only compare conditions. With their true tables, four of the five CIFAR-10 models score FID 12 to 15, and the $v$ model scores 24, for a reason we have not found.
+
+\begin{table}[t]
+\centering\footnotesize
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Table used for sampling & Linear model & Flow model \\
+\midrule
+True, draw 1 & 14.58 & 14.38 \\
+True, draw 2 & 14.69 & 14.67 \\
+Recovered, as-is & 14.79 & 14.60 \\
+Recovered, extended & 14.88 & 14.95 \\
+Wrong & 226.89 & 289.04 \\
+\bottomrule
+\end{tabular}
+\caption{FID (lower is better): 10{,}000 class-balanced samples, 1000 DDPM steps, EMA weights, CIFAR-10 training set as reference. Wrong table: cosine for the linear model, linear for the flow model (cosine is only about 35 steps from the flow table). The two true draws differ only in starting noise; the other rows share the noise of draw 1.}
+\label{tab:fid}
+\end{table}
+
+\begin{table}[t]
+\centering\footnotesize
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Probe images & Linear model & Flow model \\
+\midrule
+CIFAR-10 test (baseline) & 0.8 / 97.8 & 1.1 / 19.9 \\
+CIFAR-100 test & 1.1 / 32.3 & 2.6 / 17.4 \\
+Model's own samples$^\dagger$ & 0.6 / 87.8 & 1.8 / 18.5 \\
+MNIST & 2.0 / 101.2 & 7.8 / 45.5 \\
+Smooth gradients & 29.0 / 264.3 & 8.7 / 130.1 \\
+Uniform noise & 657 / 936 & 500 / 949 \\
+\bottomrule
+\end{tabular}
+\caption{Median / max error in steps with different probe images, 64 images each. $^\dagger$Takes the output type and mixing from the answer key, so it is not fully key-free.}
+\label{tab:q4}
+\end{table}
+
+\textbf{Which probe images work?}
+We reran the calibration on the linear and flow models with six kinds of probe images (Table~\ref{tab:q4}). CIFAR-100, the model's own samples and even MNIST digits work almost as well as CIFAR-10 test images, so no training data is needed. Smooth colour gradients degrade recovery, and on the linear model they also pick the wrong mixing. Pure noise fails: the error curves are flat, and the output type and schedule come out wrong on both models (and the mixing on the linear model). We guess that probes need image-like detail; we have not tested this.
+
+\section{Limitations and Conclusion}
+\label{sec:limits}
+\textbf{Limitations.}
+(1)~The noisiest end of the schedule (labels above about 880) is not recovered, with errors up to 114 steps, although this costs little FID. (2)~We test one pretrained model; the other ten are small pixel-space models that we trained, one per hidden setting. Latent-space and very large models, shifted flow schedules and real $x_0$-prediction models are untested. (3)~Some thresholds were set from our own runs: the 1\% tie rule, the order-check limits and the voting window. (4)~We did not measure how image quality changes as the table error grows. (5)~The statistics are thin: one seed per model, FID on two models, and probe-image tests on two models with the empty class label only. Open questions remain: why the $v$ model has a worse FID and fails the order check, and why gradients and noise fail as probes.
+
+\textbf{Conclusion.} Probing the weights of a diffusion model, with no configuration and no training data, recovers its schedule to within a few steps out of 1000 on eleven models. It finds the output type, and the mixing and label range where they are hidden, and it gives a table that is good enough to sample from. The simple test fails silently when the time scaling or the mixing is unusual, so the setup search and the order check are needed. Open directions are latent-space models such as Stable Diffusion~\cite{rombach2022ldm}, distilled few-step samplers, recovering the noisy end, and explaining the failures above.
+
+\textbf{Use of AI tools.} Claude (Anthropic), an AI assistant, was used to generate some of the code for the experiments in this project.
+
+{
+    \small
+    \bibliographystyle{ieeenat_fullname}
+    \bibliography{main}
+}
+
+\end{document}
