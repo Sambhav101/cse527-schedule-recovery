@@ -81,8 +81,8 @@ S.append(slide("Motivation", '''
 <li>ComfyUI has a node where users choose the prediction type by hand</li><li>A probing test could set these automatically</li></ul></div>
 <div class="card"><h2>Security</h2><p class="cs">is a hidden config a barrier?</p>
 <ul><li>If weights leak, the schedule is not documented</li><li>Our results: probing recovers it in minutes</li></ul></div>
-<div class="card"><h2>Understanding</h2><p class="cs">where is the model unsure?</p>
-<ul><li>Calibration asks which time label the model gives each noise level</li><li>Where that differs from training, the model is unsure</li></ul></div>
+<div class="card"><h2>Understanding</h2><p class="cs">how does the model use time?</p>
+<ul><li>Probing shows which noise level the model links to each time step</li><li>It also shows where the model barely uses the time step: the noisiest end</li></ul></div>
 </div>
 <div class="band">Can we sample from a diffusion model without knowing the noise schedule it was trained with?</div>'''))
 

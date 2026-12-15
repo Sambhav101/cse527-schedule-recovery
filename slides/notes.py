@@ -14,7 +14,8 @@ NOTES = [
      "lives in a separate config file. ComfyUI even has a node where you pick this by hand. A probe could set it "
      "for you.\n"
      "Security. If weights leak, is the missing config a real barrier? We'll see it isn't.\n"
-     "Understanding. Probing shows which noise level the model links to each time step."),
+     "Understanding. Probing shows which noise level the model links to each time step, and where it barely uses "
+     "the time step at all."),
     (35, "The setup",
      "[0:50] Here's the game. I pretend I stole the weights. Nobody told me the schedule, the output type, "
      "the time scaling, or the mixing.\n"
