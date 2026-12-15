@@ -35,18 +35,18 @@ CSE 527, Stony Brook University\\
 \maketitle
 
 \begin{abstract}
-Weights alone are not enough to sample from a diffusion model. A sampler also needs the noise schedule, what the network outputs ($\epsilon$, $x_0$, $v$ or a flow velocity), how time is written to the network, and how picture and noise are mixed, and these settings often travel separately from the weights.
+Weights alone are not enough to sample from a diffusion model. A sampler also needs the settings in the model's config files: the noise schedule, what the network outputs ($\epsilon$, $x_0$, $v$ or a flow velocity), how picture and noise are mixed, and how time is written to the network. These settings often travel separately from the weights.
 We ask whether they can be recovered from the weights alone by probing.
-We noise images by known amounts, show each noisy image to the model at every candidate time label, and keep the label with the lowest error in the model's clean-image estimate; a vote across noise levels finds the output type, and a small search finds the mixing recipe and the label range.
-On eleven models, one pretrained and ten that we trained on MNIST and CIFAR-10 to hide different settings, this recovers the schedule with a median error of 0.8 to 6.8 steps out of 1000. It finds the output type on every model, and the mixing and label range on the models that hide them, without an answer key.
+We add controlled amounts of noise to images, feed these noisy images to the model at every candidate time label, and keep the label with the lowest error in the model's clean-image estimate. We also use a voting method across noise levels to find the output type, and a small parameter search to find the mixing recipe and the label range.
+We performed probing on eleven models, one pretrained and ten that we trained on MNIST and CIFAR-10 to hide different settings; the true settings were used only for grading. Probing successfully recovered the schedule with a median error of 0.8 to 6.8 steps out of 1000. It found the output type on every model, and the mixing and label range on the models that hide them.
 On two CIFAR-10 models, sampling with a recovered table costs 0.2 to 0.6 FID, while a wrong table costs over 200.
-No training data is needed: CIFAR-100, MNIST digits and the model's own samples work as probes, smooth gradients degrade recovery, and pure noise fails.
+Probing also does not need the training data: CIFAR-100 images, MNIST digits and the model's own samples all work as probes; however, smooth gradients work less well and pure noise fails.
 The noisiest end of the schedule is not recovered, and we test small pixel-space models only.
 \end{abstract}
 
 \section{Introduction}
 \label{sec:intro}
-A diffusion model is trained with a noise schedule, a rule for how much noise an image contains at each time step. To generate images, the sampler must use the same rule, and it must also know what the network outputs and how time is written to it. These settings are small, but a wrong one ruins the samples, and they are not always stored with the weights. The Stable Diffusion 2 768-pixel model predicts $v$, and its settings live in a separate YAML config that the user must supply~\cite{sd2repo}; ComfyUI has a node where the user picks the sampling type by hand~\cite{comfyui}. If weights leak, is the hidden configuration a meaningful barrier? Our results suggest that it is not: calibration took 175 to 225\,s per CIFAR-10 model on one A100 GPU.
+A diffusion model is trained by adding noise to images at a randomly chosen time step and asking the model to undo the noise. The rule for how much noise an image contains at each time step is called its noise schedule. To generate images, the sampler must use the same rule, and it must also know what the network outputs and how time is written to it. These settings are small, but a wrong one ruins the samples, and they are not always stored with the weights. The Stable Diffusion 2 768-pixel model predicts $v$, and its settings live in a separate YAML config that the user must supply~\cite{sd2repo}; ComfyUI has a node where the user picks the sampling type by hand~\cite{comfyui}. If a model's weights leak without its configuration, is the missing configuration a real obstacle? Our results suggest that it is not. Recovering the settings took 175 to 225\,s per CIFAR-10 model on one A100 GPU.
 
 \begin{figure}[t]
   \centering
@@ -62,9 +62,9 @@ A diffusion model is trained with a noise schedule, a rule for how much noise an
   \label{fig:silent}
 \end{figure*}
 
-We treat the weights as stolen: we may call the network, but we know nothing about its training. We add known noise to images, show each noisy image to the model at every candidate time label, and keep the label whose clean-image estimate has the lowest error (Fig.~\ref{fig:teaser}). Repeating this at 40 noise levels gives a table from label to noise level. The published configuration sits behind a function that only the evaluation code calls; the probing code never imports it.
+We imagine an attacker who has the weights and nothing else: they can run the model as often as they like, but they do not know how it was trained. To find the schedule, we add a known amount of noise to an image, show the noisy image to the model at every possible time label, and keep the label at which the model's guess of the clean image is closest to the real one (Fig.~\ref{fig:teaser}). Repeating this at 40 noise levels gives a table from label to noise level. The true settings are kept in a separate file that only our grading code reads; the probing code never sees them.
 
-\textbf{Contributions.} (1)~A black-box probing procedure that recovers the schedule, the output type, the mixing recipe (classic or flow) and the label range from forward passes alone. (2)~An evaluation on eleven models that hide different settings, including a silent failure of the simple test: a confident but scrambled table, 302 steps off, with no warning. (3)~Two downstream tests: sampling and FID with the recovered table, and a study of which probe images work, which shows that no training data is needed. Code and results are at \url{https://github.com/Sambhav101/cse527-schedule-recovery}.
+\textbf{Contributions.} (1)~A black-box probing procedure that recovers the schedule, the output type, the mixing recipe (classic or flow) and the label range from forward passes alone. (2)~An evaluation on eleven models that hide different settings, including a case where probing without the setup search fails silently: a confident but scrambled table, 302 steps off, with no warning. (3)~Two downstream tests: sampling and FID with the recovered table, and a study of which probe images work, which shows that no training data is needed. Code and results are at \url{https://github.com/Sambhav101/cse527-schedule-recovery}.
 
 
 
@@ -151,7 +151,7 @@ The recovered table is 0.9 steps off at the median (Fig.~\ref{fig:recovery}). It
 Every hidden setting is found (Table~\ref{tab:main}). The linear and cosine models are 1.2 and 1.7 steps from their own tables but about 100 steps from each other's, so the test tells schedules apart. The $v$ model is found as $v$ (20 of 20 votes), 6.8 steps off. Two settings fool the simple test without any warning: with labels $0..1$ the table is scrambled, 302 steps off (Fig.~\ref{fig:silent}, left), and the flow model is read as $v$, 58 steps off. The setup search fixes both: 1.3 steps on 8 of 8 runs (Fig.~\ref{fig:silent}, right) and 4.9 steps. The 1\% tie rule was set on these runs, so the CIFAR-10 models are the fair test.
 
 \textbf{Five CIFAR-10 models.}
-On all five, the setup search finds the right mixing, label range and output type, and the median error is 0.8 to 1.1 steps (Table~\ref{tab:main}). Every error above 20 steps is at the noisiest end ($\snr\le-6.9$). Two weak spots: on the labels-$0..1$ model the right range wins only through the tie rule (a near tie with $0..10$ and $0..100$), and the $v$ model fails the order check (largest reversal 140 steps), for a reason we did not trace.
+On all five, the setup search finds the right mixing, label range and output type, and the median error is 0.8 to 1.1 steps (Table~\ref{tab:main}). Every error above 20 steps is at the noisiest end ($\snr\le-6.9$). Two weak spots: on the labels-$0..1$ model the right range wins only through the tie rule (a near tie with $0..10$ and $0..100$), and the $v$ model fails the order check because of three reversals (the largest 140 steps), all at the noisiest end ($\snr\le-7.4$), where recovery is already unreliable.
 
 \begin{figure}[t]
   \centering
@@ -204,11 +204,11 @@ We reran the calibration on the linear and flow models with six kinds of probe i
 \section{Limitations and Conclusion}
 \label{sec:limits}
 \textbf{Limitations.}
-(1)~The noisiest end of the schedule (labels above about 880) is not recovered, with errors up to 114 steps, although this costs little FID. (2)~We test one pretrained model; the other ten are small pixel-space models that we trained, one per hidden setting. Latent-space and very large models, shifted flow schedules and real $x_0$-prediction models are untested. (3)~Some thresholds were set from our own runs: the 1\% tie rule, the order-check limits and the voting window. (4)~We did not measure how image quality changes as the table error grows. (5)~The statistics are thin: one seed per model, FID on two models, and probe-image tests on two models with the empty class label only. Open questions remain: why the $v$ model has a worse FID and fails the order check, and why gradients and noise fail as probes.
+The noisiest end of the schedule (labels above about 880) is not recovered, although this costs little FID. Our evidence is still narrow: one pretrained model and ten small pixel-space models with one seed each, with FID and probe-image tests on two of them. Latent-space models, very large models and $x_0$-prediction models are untested. A few thresholds (the 1\% tie rule, the order-check limits and the voting window) were set on our own runs, and we did not measure how image quality changes as the table error grows. The CIFAR-10 $v$-prediction model has a higher FID than the others (24 against 12 to 15), for a reason we have not found.
 
 \textbf{Conclusion.} Probing the weights of a diffusion model, with no configuration and no training data, recovers its schedule to within a few steps out of 1000 on eleven models. It finds the output type, and the mixing and label range where they are hidden, and it gives a table that is good enough to sample from. The simple test fails silently when the time scaling or the mixing is unusual, so the setup search and the order check are needed. Open directions are latent-space models such as Stable Diffusion~\cite{rombach2022ldm}, distilled few-step samplers, recovering the noisy end, and explaining the failures above.
 
-\textbf{Use of AI tools.} Claude (Anthropic), an AI assistant, was used to generate some of the code for the experiments in this project.
+\textbf{Use of AI tools.} Claude (Anthropic) was used to generate some of the code for the experiments in this project.
 
 {
     \small
