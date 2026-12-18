@@ -1,36 +1,29 @@
-.venv/
+# Python
+.venv*/
 __pycache__/
-figures/
-*.pt
+.pytest_cache/
+
+# Data, trained models and experiment outputs
 data/
 models/
-.DS_Store
+figures/
 logs/
-presentation_assets/
-.venv-lab/
-lab_results_*.tar.gz
-report/results_standalone.html
-slides/template/
-slides/assets/
-slides/out/
+*.pt
 
-# LaTeX build files
-report/cvpr/*.aux
-report/cvpr/*.log
-report/cvpr/*.bbl
-report/cvpr/*.blg
-report/cvpr/*.out
-report/cvpr/*.brf
-report/cvpr/main_long.tex
-report/cvpr_overleaf.zip
+# Archives
 *.zip
+*.tar.gz
 
-# Personal notes and machine-specific checklists (kept locally, not published)
-PROGRESS.md
-HISTORY.md
-PC_SETUP.md
-lab/README.md
-report/results.html
-report/build_standalone.py
-report/cvpr/fig/exp1_damage.png
-report/cvpr/fig/exp7_recovered_sampling.png
+# LaTeX build products
+*.aux
+*.log
+*.bbl
+*.blg
+*.out
+*.brf
+
+# Build output
+out/
+
+# OS
+.DS_Store
