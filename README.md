@@ -1,4 +1,4 @@
-# Stolen Schedules
+# Recovering a Diffusion Model's Hidden Noise Schedule, Output Type, Time Scaling and Mixing by Probing
 
 Course project for CSE 527 (Computer Vision), Stony Brook University.
 
